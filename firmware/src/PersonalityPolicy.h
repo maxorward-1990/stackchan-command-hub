@@ -9,6 +9,18 @@
 namespace PersonalityPolicy {
 enum class LedKind : uint8_t { Default, Off, Solid, Pulse };
 struct Led { LedKind kind = LedKind::Default; uint32_t rgb = 0; };
+// v91: body language while talking in ordinary conversations (rules in ExpressivePolicy.h).
+enum class Expressive : uint8_t { Off, Little, Lots };
+inline bool parseExpressive(const char* s, Expressive& out) {
+  if (!s) return false;
+  if (!std::strcmp(s, "off")) { out = Expressive::Off; return true; }
+  if (!std::strcmp(s, "little")) { out = Expressive::Little; return true; }
+  if (!std::strcmp(s, "lots")) { out = Expressive::Lots; return true; }
+  return false;
+}
+inline const char* expressiveName(Expressive e) {
+  return e == Expressive::Lots ? "lots" : e == Expressive::Little ? "little" : "off";
+}
 
 // Face states the owner can restyle. Order is the storage/index order.
 enum State : uint8_t { Neutral, Listening, Thinking, Speaking, Happy, Angry, Sleep, StateCount };
@@ -25,6 +37,7 @@ struct Settings {
   bool listenCue = true;         // chirp when the mic opens
   bool touchMenu = true;         // hold when idle opens the menu; off = tap starts on touch-down
   bool nodOnStart = false;       // small nod when a conversation starts
+  Expressive expressive = Expressive::Off;  // v91: gestures/emotions follow speech; off = as before
   bool statusText = true;
   bool listeningWaves = true;
   bool eyebrows = true;

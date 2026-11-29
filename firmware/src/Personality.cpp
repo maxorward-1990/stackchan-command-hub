@@ -37,6 +37,9 @@ String apply(JsonVariantConst in, Settings& s) {
       !flag("touch_menu", s.touchMenu) || !flag("nod_on_start", s.nodOnStart) ||
       !flag("status_text", s.statusText) || !flag("listening_waves", s.listeningWaves) ||
       !flag("eyebrows", s.eyebrows) || !flag("cheeks", s.cheeks) || !flag("wake_word", s.wakeWord)) return "invalid_flag";
+  if (!in["expressive"].isNull()) {
+    if (!in["expressive"].is<const char*>() || !parseExpressive(in["expressive"].as<const char*>(), s.expressive)) return "invalid_expressive";
+  }
   if (!in["wake_threshold_milli"].isNull()) {
     if (!in["wake_threshold_milli"].is<long>() || !WakeWordPolicy::validThresholdMilli(in["wake_threshold_milli"].as<long>())) return "invalid_wake_threshold";
     s.wakeThresholdMilli = in["wake_threshold_milli"].as<long>();
@@ -80,6 +83,7 @@ void toJson(JsonObject o) {
   o["listen_cue"] = g.listenCue;
   o["touch_menu"] = g.touchMenu;
   o["nod_on_start"] = g.nodOnStart;
+  o["expressive"] = expressiveName(g.expressive);
   o["status_text"] = g.statusText;
   o["listening_waves"] = g.listeningWaves;
   o["eyebrows"] = g.eyebrows;

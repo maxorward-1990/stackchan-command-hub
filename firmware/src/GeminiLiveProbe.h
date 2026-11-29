@@ -133,6 +133,17 @@ class GeminiLiveProbe {
   void handleToolCalls(JsonArray functionCalls);
   void dispatchQueuedTool();
   JsonDocument queued_tools_;
+  // v91 expressive body language: motions waiting for the voice live in one lazily allocated PSRAM block.
+  struct DeferredMotion { char name[16]; char args[768]; };
+  DeferredMotion* deferred_ = nullptr;
+  uint8_t deferred_count_ = 0;
+  uint32_t deferred_since_ms_ = 0, expressive_last_ms_ = 0;
+  bool expressive_moved_this_turn_ = false;
+  char deferred_emotion_[12] = "";
+  uint32_t emotion_shown_ms_ = 0;
+  bool expressiveActive() const;
+  void clearExpressive(bool applyPendingEmotion);
+  void serviceExpressive();
   String pending_motion_response_;
   uint32_t motion_started_ms_ = 0, motion_settled_ms_ = 0;
   uint32_t audio_prefill_started_ms_ = 0;

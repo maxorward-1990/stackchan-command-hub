@@ -16,6 +16,9 @@
 #include "InternetVisual.h"
 #include "WebResearch.h"
 #include "SmartHome.h"
+#include "Personality.h"
+#include "DiagnosticMode.h"
+#include "ExpressivePolicy.h"
 #include <M5StackChan.h>
 
 bool GeminiToolBridge::motionActive() const {
@@ -154,6 +157,11 @@ String GeminiToolBridge::functionDeclarationsJson() {
   auto sgProps = sgParams["properties"].to<JsonObject>();
   sgProps["gesture"]["type"] = "string";
   sgProps["gesture"]["description"] = "One of center_head,look_at_user,look_left_small,look_right_small,look_left,look_right,look_up,look_down,look_top_left,look_top_right,search_left_wide,search_left,search_center,search_right,search_right_wide,nod_yes,nod_once,shake_no,curious_tilt,speaking_micro_motion,little_dance,stop_motion. little_dance is a gentle 2.4-second dance returning to the current anchor. For a nod then look up, call nod_yes followed by look_up; Live executes in order. Use head_motion for custom small motions.";
+  const bool expressive = ExpressivePolicy::active(Personality::get().expressive, RobotApps::running(), DiagnosticMode::active());
+  if (expressive) {  // v91: declared only when the owner turned body language on; off = unchanged declarations
+    sgProps["with_speech"]["type"] = "boolean";
+    sgProps["with_speech"]["description"] = "true for body language that accompanies what you are saying: answered at once, starts when your voice plays, keep talking. Omit for explicit user motion requests.";
+  }
   sgParams["required"].add("gesture");
 
   auto motion = arr.add<JsonObject>();
@@ -180,6 +188,10 @@ String GeminiToolBridge::functionDeclarationsJson() {
   ip["speed"]["description"] = "Servo speed 100..700 for normal motions; lower is softer.";
   ip["hold_ms"]["type"] = "integer";
   ip["hold_ms"]["description"] = "How long to wait before next keyframe, 100..1500 ms.";
+  if (expressive) {
+    hmProps["with_speech"]["type"] = "boolean";
+    hmProps["with_speech"]["description"] = "true for body language that accompanies what you are saying: answered at once, starts when your voice plays, keep talking. Omit for explicit user motion requests.";
+  }
   hmParams["required"].add("steps");
 
   auto lookCamera = arr.add<JsonObject>();

@@ -15,6 +15,7 @@ import { Hardware } from "@/components/hub/Hardware";
 import { RobotStatus } from "@/components/hub/RobotStatus";
 import { WebSearchCard } from "@/components/hub/WebSearchCard";
 import { WifiCard } from "@/components/hub/WifiCard";
+import { ExpressiveSetting } from "@/components/hub/ExpressiveSetting";
 import { useRobotConnection } from "./RobotConnection";
 import { SPEECH_LANGUAGES, isSpeechLanguages } from "@/lib/audio-diagnostics";
 
@@ -129,6 +130,7 @@ export function RobotSettings() {
             <Input className="w-48" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Namn på ny profil" />
             <Button variant="outline" disabled={!newName.trim()} onClick={() => { setProfiles([...profiles, { id: crypto.randomUUID(), name: newName.trim(), system: sys, persona }]); setNewName(""); }}><Plus />Spara som profil</Button>
           </div>
+          <ExpressiveSetting />
         </CardContent>
       </Card>
 
