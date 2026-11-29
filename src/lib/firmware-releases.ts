@@ -22,6 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
+  { id: "v96", experimental: true, version: "custom-v96", file: "/firmware/v96-app.bin", md5: "e75a3b557a337361b795d9f5baecb11c", size: 3181808, kind: "app", date: "2026-11-29",
+    parts: [
+      { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
+      { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
+    ],
+    notes: ["Byggd av GitHub från commit 846cf85", "v84 är fortfarande rekommenderad tills v96 testats på roboten"] },
   { id: "v95", experimental: true, version: "custom-v95", file: "/firmware/v95-app.bin", md5: "276b533afa59f34840c1b744d84be241", size: 3180656, kind: "app", date: "2026-11-29",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
