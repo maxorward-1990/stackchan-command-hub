@@ -21,6 +21,20 @@ int main() {
   assert(!thinkingDue(false, false, false, 9999) && !thinkingDue(true, true, false, 9999) && !thinkingDue(true, false, true, 9999));
   assert(waitBeforeListening(true, false) && waitBeforeListening(false, true) && !waitBeforeListening(false, false));
   assert(!restoreDue(emotionHoldMs - 1, true) && restoreDue(emotionHoldMs, true) && !restoreDue(99999, false));
-  assert(errorEnd(false, "sleep", false) && errorEnd(true, "error", false) && errorEnd(true, "sleep", true) && !errorEnd(true, "sleep", false));
+  assert(!restoreDue(99999, true, true));                 // goodbye: sleep face only after the nod
+  assert(!restoreDue(uint32_t(-5), true));                // timestamp newer than now: not due
+  assert(errorEnd(false, "sleep") && errorEnd(true, "error") && !errorEnd(true, "sleep") && !errorEnd(true, nullptr));
+  assert(!thinkingDue(true, false, false, 9999, true));   // never "thinking" while saying goodbye
+  // Queue: nod then lift both play, in order; repeats collapse; a third replaces the last.
+  Queue q; assert(q.empty() && q.front() == None);
+  q.push(Nod); q.push(Lift); assert(q.n == 2 && q.front() == Nod);
+  q.pop(); assert(q.front() == Lift); q.pop(); assert(q.empty());
+  q.push(Nod); q.push(Nod); assert(q.n == 1);
+  q.push(Lift); q.push(Shake); assert(q.n == 2 && q.g[1] == Shake);
+  q.push(None); q.push(GestureCount); assert(q.n == 2);
+  q.clear(); q.push(Lift); q.push(Nod); q.dropLift(); assert(q.n == 1 && q.front() == Nod);
+  q.clear(); q.push(Nod); q.push(Lift); q.dropLift(); assert(q.n == 1 && q.front() == Nod && q.g[1] == 0);
+  // v92 bug: the pending time was read before the gesture was queued and wrapped to "expired".
+  assert(!waitedTooLong(1000, 1005) && !waitedTooLong(7000, 1000) && waitedTooLong(7001, 1000));
   return 0;
 }

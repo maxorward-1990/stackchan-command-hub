@@ -200,10 +200,13 @@ void GeminiLiveProbe::disconnect(bool intentional, const char* finalEmotion) {
   if (emotion_) emotion_->setEmotion(intentional ? intentional_disconnect_emotion_.c_str() : "error");
   listen_after_motion_ = false;
   if (emotion_) emotion_->setTalkOverlay(false);
-  if (reactionsActive() && ReactionPolicy::errorEnd(intentional, finalEmotion, last_error_.endsWith("timeout"))) {
-    if (tool_bridge_) tool_bridge_->settleLift();
-    react(ReactionPolicy::Error);
+  // "thinking" = the conversation continues (search handoff, tap interrupt): keep the lifted head.
+  const bool continues = finalEmotion && !strcmp(finalEmotion, "thinking");
+  if (!continues) {
+    reaction_queue_.clear();
+    if (tool_bridge_ && tool_bridge_->settleLift()) reaction_moving_ = true;
   }
+  if (reactionsActive() && ReactionPolicy::errorEnd(intentional, finalEmotion)) react(ReactionPolicy::Error);
 }
 
 void GeminiLiveProbe::loop() {
@@ -304,7 +307,9 @@ void GeminiLiveProbe::loop() {
     if (pollTouchInterrupt()) return;
     uint32_t now = millis();
     if (now - motion_started_ms_ >= PlaybackMotionPolicy::motionDeadlineMs) {
-      last_error_ = "motion_timeout"; disconnect(true, "sleep"); return;
+      last_error_ = "motion_timeout"; disconnect(true, "sleep");
+      if (reactionsActive()) react(ReactionPolicy::Error);  // v92: stuck motion counts as "fastnat"
+      return;
     }
     bool active = tool_bridge_ && tool_bridge_->motionActive();
     if (active) motion_settled_ms_ = 0;
@@ -370,6 +375,7 @@ void GeminiLiveProbe::loop() {
     Serial.println("GeminiLive: connect timeout; reset to sleep");
     last_error_ = "gemini_connect_or_setup_timeout";
     disconnect(true, "sleep");
+    if (reactionsActive()) react(ReactionPolicy::Error);  // v92: stuck connect counts as "fastnat"
     return;
   }
   if (continuous_conversation_ && isReady() && !awaiting_reply_ms_ &&
@@ -823,6 +829,11 @@ bool GeminiLiveProbe::requestConversationStart() {
     return false;
   }
   WakeWord::stop(); // Covers warm starts from every display/API/serial path.
+  if (reaction_moving_ && tool_bridge_ && tool_bridge_->motionActive()) {
+    tool_bridge_->stopMotion();  // v92: a goodbye nod/error shake must never refuse the new conversation's mic
+    Serial.println("[REAKTION] motion stopped for new conversation");
+  }
+  reaction_queue_.clear(); reaction_moving_ = false; reaction_face_ms_ = 0; reaction_restore_[0] = 0;
   discard_audio_ = false;
   warm_idle_ = false;
   touch_start_ms_ = millis();
@@ -872,7 +883,7 @@ void GeminiLiveProbe::stopConversation() {
   continuous_conversation_ = false;
   if (realtime_recording_) stopRealtimeRecord();
   disconnect(true);
-  reaction_gesture_ = 0; resetReactionTurn();  // v92: an explicit stop never moves after the fact
+  reaction_queue_.clear(); resetReactionTurn();  // v92: an explicit stop never moves after the fact
   if (tool_bridge_) tool_bridge_->returnHeadToNeutral();
 }
 
@@ -1181,6 +1192,11 @@ void GeminiLiveProbe::processWsEvent(WStype_t type, uint8_t* payload, size_t len
       self_->connect_requested_ = false;
       self_->ws_run_ = false;
       if (self_->emotion_) self_->emotion_->setEmotion(should_sleep ? "sleep" : self_->intentional_disconnect_emotion_.c_str());
+      if (!self_->intentional_disconnect_) {  // v92: a dropped session never leaves the head lifted or a gesture waiting
+        self_->reaction_queue_.clear(); self_->listen_after_motion_ = false;
+        if (self_->emotion_) self_->emotion_->setTalkOverlay(false);
+        if (self_->tool_bridge_ && self_->tool_bridge_->settleLift()) self_->reaction_moving_ = true;
+      }
       break;
     }
     default:
@@ -1314,7 +1330,7 @@ void GeminiLiveProbe::handleToolCalls(JsonArray functionCalls) {
     for (JsonObject fc : functionCalls) {
       const char* n = fc["name"] | "";
       // An explicit head request is the reaction itself: drop a waiting reaction gesture, never lift over it.
-      if (PlaybackMotionPolicy::motionTool(n)) { reaction_gesture_ = 0; reaction_thinking_ = true; break; }
+      if (PlaybackMotionPolicy::motionTool(n)) { reaction_queue_.clear(); reaction_thinking_ = true; break; }
       if (strcmp(n, "set_emotion") && strcmp(n, "get_robot_status") && strcmp(n, "end_session")) { react(ReactionPolicy::Thinking); break; }
     }
     JsonDocument responseDoc;
@@ -1490,48 +1506,64 @@ void GeminiLiveProbe::react(uint8_t event) {
   using namespace ReactionPolicy;
   if (event >= EventCount || !reactionsActive()) return;
   if (event == Heard) { if (reaction_heard_) return; reaction_heard_ = true; reaction_heard_ms_ = millis(); }
-  if (event == Thinking) { if (reaction_thinking_ || reaction_answered_) return; reaction_thinking_ = true; reaction_heard_ = true; }
+  if (event == Thinking) {
+    if (reaction_thinking_ || reaction_answered_ || end_session_requested_) return;
+    reaction_thinking_ = true; reaction_heard_ = true;
+  }
   if (event == Answer) {
     if (reaction_answered_) return;
     reaction_answered_ = true;
-    if (reaction_gesture_ == Lift) reaction_gesture_ = 0;
-    if (tool_bridge_) tool_bridge_->settleLift();
+    reaction_queue_.dropLift();
+    if (tool_bridge_ && tool_bridge_->settleLift()) reaction_moving_ = true;
   }
   const Reaction& r = Reactions::get().r[event];
   Serial.printf("[REAKTION] %s face=%s gesture=%s\n", kEventKeys[event], kEmotions[r.emotion], kGestures[r.gesture]);
-  if (r.emotion && emotion_) {
-    if (event == Goodbye || event == Error) {  // the session's end face (sleep/error) returns after the hold
-      strlcpy(reaction_restore_, emotion_->currentEmotion().c_str(), sizeof(reaction_restore_));
-      reaction_face_ms_ = millis() ? millis() : 1;
-    }
+  if (emotion_ && (event == Goodbye || event == Error) && (r.emotion || r.gesture)) {
+    // The session's end face (sleep/error) is already set; show the reaction first and restore it afterwards.
+    strlcpy(reaction_restore_, emotion_->currentEmotion().c_str(), sizeof(reaction_restore_));
+    reaction_face_ms_ = millis();
+    emotion_->setTalkOverlay(false);
+    emotion_->setEmotion(r.emotion ? kEmotions[r.emotion] : (event == Goodbye ? "neutral" : reaction_restore_));
+  } else if (r.emotion && emotion_) {
     emotion_->setTalkOverlay(event == Answer && speaking_);  // a face during speech keeps the talking mouth
     emotion_->setEmotion(kEmotions[r.emotion]);
   }
-  if (r.gesture) { reaction_gesture_ = r.gesture; reaction_gesture_ms_ = millis(); }
+  if (r.gesture) {
+    if (reaction_queue_.empty()) reaction_gesture_ms_ = millis();
+    reaction_queue_.push(r.gesture);
+  }
 }
 
 void GeminiLiveProbe::serviceReactions() {
   using namespace ReactionPolicy;
-  if (!reaction_gesture_ && !listen_after_motion_ && !reaction_face_ms_ && !reaction_heard_) return;
-  const uint32_t now = millis();
-  if (thinkingDue(reaction_heard_, reaction_thinking_, reaction_answered_ || speaking_, now - reaction_heard_ms_) &&
-      awaiting_reply_ms_) react(Thinking);
-  if (restoreDue(now - reaction_face_ms_, reaction_face_ms_ != 0)) {
+  if (reaction_queue_.empty() && !listen_after_motion_ && !reaction_face_ms_ && !reaction_heard_ && !reaction_moving_) return;
+  if (!reactionsActive()) {  // an app, diagnostics or a cleared table took over: never move on its behalf
+    reaction_queue_.clear(); reaction_face_ms_ = 0; reaction_restore_[0] = 0;
+  }
+  if (thinkingDue(reaction_heard_, reaction_thinking_, reaction_answered_ || speaking_, millis() - reaction_heard_ms_,
+                  end_session_requested_) && awaiting_reply_ms_) react(Thinking);
+  const uint32_t now = millis();  // read after react(): its timestamps must never be newer than now
+  const bool motor = tool_bridge_ && tool_bridge_->motionActive();
+  if (!motor) reaction_moving_ = false;
+  if (reaction_face_ms_ && restoreDue(now - reaction_face_ms_, true, motor || !reaction_queue_.empty())) {
     if (emotion_ && reaction_restore_[0] && !continuous_conversation_ && !realtime_recording_) emotion_->setEmotion(reaction_restore_);
     reaction_face_ms_ = 0; reaction_restore_[0] = 0;
   }
-  const bool motor = tool_bridge_ && tool_bridge_->motionActive();
-  if (reaction_gesture_) {
-    if (now - reaction_gesture_ms_ > pendingMaxMs) { Serial.println("[REAKTION] gesture dropped (motor busy)"); reaction_gesture_ = 0; }
-    else if (tool_bridge_ && canMove(realtime_recording_, motor)) {
-      const uint8_t g = reaction_gesture_; reaction_gesture_ = 0;
-      tool_bridge_->reactionMotion(g);
+  if (!reaction_queue_.empty()) {
+    if (waitedTooLong(now, reaction_gesture_ms_)) {
+      Serial.printf("[REAKTION] gesture %s dropped (motor busy)\n", kGestures[reaction_queue_.front()]);
+      reaction_queue_.pop(); reaction_gesture_ms_ = now;
+    } else if (tool_bridge_ && canMove(realtime_recording_, motor)) {
+      const uint8_t g = reaction_queue_.front();
+      reaction_queue_.pop(); reaction_gesture_ms_ = now;
+      if (tool_bridge_->reactionMotion(g)) reaction_moving_ = true;
+      else Serial.printf("[REAKTION] gesture %s failed\n", kGestures[g]);
       return;  // motionActive() is true from the next loop
     }
   }
   if (listen_after_motion_) {
     if (!continuous_conversation_ || !isReady()) listen_after_motion_ = false;
-    else if (!waitBeforeListening(reaction_gesture_ != 0, motor)) {
+    else if (!waitBeforeListening(!reaction_queue_.empty(), motor)) {
       listen_after_motion_ = false;
       Serial.println("[REAKTION] motion settled; listening");
       startRealtimeRecord();
@@ -1559,16 +1591,17 @@ void GeminiLiveProbe::finishTurn() {
   turn_silence_tail_.cancel();
   const bool reacting = reactionsActive();
   if (emotion_) emotion_->setTalkOverlay(false);
-  if (reacting && tool_bridge_) tool_bridge_->settleLift();
+  if (reacting && tool_bridge_ && tool_bridge_->settleLift()) reaction_moving_ = true;
   if (end_session_requested_) {
     disconnect(true, "sleep");
-    if (reacting) react(ReactionPolicy::Goodbye);  // after the farewell drained; face returns to sleep after the hold
+    // After the farewell drained: the goodbye face/nod runs first, the sleep face returns when it is done.
+    if (reacting) react(ReactionPolicy::Goodbye);
     return;
   }
   resume_conversation_after_text_ = false;
   if (reacting) react(ReactionPolicy::Done);
   if (reacting && continuous_conversation_ && isReady() &&
-      ReactionPolicy::waitBeforeListening(reaction_gesture_ != 0, tool_bridge_ && tool_bridge_->motionActive())) {
+      ReactionPolicy::waitBeforeListening(!reaction_queue_.empty(), tool_bridge_ && tool_bridge_->motionActive())) {
     listen_after_motion_ = true;  // started by serviceReactions() when the motor is free
     Serial.println("[REAKTION] listening after motion");
   } else if (continuous_conversation_ && isReady()) startRealtimeRecord();

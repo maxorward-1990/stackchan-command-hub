@@ -32,7 +32,7 @@ class GeminiToolBridge {
   // v92 reactions: start one ReactionPolicy gesture now (caller checks mic/motor); Lift raises the head
   // from the current anchor and settleLift() returns it there exactly.
   bool reactionMotion(uint8_t gesture);
-  void settleLift();
+  bool settleLift();  // true when it started a motion
 
   String functionDeclarationsJson();
   String handleFunctionCall(const String& name, const JsonVariantConst& args,

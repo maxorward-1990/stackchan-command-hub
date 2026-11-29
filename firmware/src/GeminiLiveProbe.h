@@ -1,5 +1,6 @@
 #include "TalkTouchPolicy.h"
 #pragma once
+#include "ReactionPolicy.h"
 #include <Arduino.h>
 #include <WebSocketsClient.h>
 #include <ArduinoJson.h>
@@ -136,10 +137,11 @@ class GeminiLiveProbe {
   // v92 owner reactions (Reactions/ReactionPolicy): per-turn flags, one pending gesture, timed face restore.
   bool reaction_heard_ = false, reaction_thinking_ = false, reaction_answered_ = false;
   uint32_t reaction_heard_ms_ = 0;
-  uint8_t reaction_gesture_ = 0;
+  ReactionPolicy::Queue reaction_queue_;
   uint32_t reaction_gesture_ms_ = 0, reaction_face_ms_ = 0;
   char reaction_restore_[12] = "";
   bool listen_after_motion_ = false;
+  bool reaction_moving_ = false;  // a motion started by reactions is (or may be) running
   bool reactionsActive() const;
   void react(uint8_t event);
   void resetReactionTurn();

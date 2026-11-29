@@ -610,10 +610,11 @@ bool GeminiToolBridge::reactionMotion(uint8_t gesture) {
   return ok;
 }
 
-void GeminiToolBridge::settleLift() {
-  if (!lifted_) return;
+bool GeminiToolBridge::settleLift() {
+  if (!lifted_) return false;
   lifted_ = false;
   ServoGestureController::Step back{liftFromX_, liftFromY_, 400, 250, false};
   servoGestures_.queueSteps("reaction_settle", &back, 1);
   Serial.println("[REAKTION] head back from lift");
+  return true;
 }

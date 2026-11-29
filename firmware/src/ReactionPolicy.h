@@ -44,14 +44,42 @@ inline bool allowed(Event e, uint8_t gesture) { return gesture < GestureCount &&
 inline bool active(const Table& t, bool appRunning, bool diagnostic) { return !t.empty() && !appRunning && !diagnostic; }
 // Motors move only when the microphone is closed, one motion at a time.
 inline bool canMove(bool recording, bool motorActive) { return !recording && !motorActive; }
-inline bool thinkingDue(bool heard, bool thinking, bool answered, uint32_t sinceHeardMs) {
-  return heard && !thinking && !answered && sinceHeardMs >= thinkingDelayMs;
+// No "thinking" while the robot is already saying goodbye (end_session requested).
+inline bool thinkingDue(bool heard, bool thinking, bool answered, uint32_t sinceHeardMs, bool ending = false) {
+  return heard && !thinking && !answered && !ending && sinceHeardMs >= thinkingDelayMs;
+}
+// Two waiting gestures, played in order (e.g. nod, then lift). A third replaces the last; repeats collapse.
+struct Queue {
+  uint8_t g[2] = {0, 0};
+  uint8_t n = 0;
+  void push(uint8_t x) {
+    if (!x || x >= GestureCount || (n && g[n - 1] == x)) return;
+    if (n < 2) g[n++] = x; else g[1] = x;
+  }
+  uint8_t front() const { return n ? g[0] : 0; }
+  bool empty() const { return n == 0; }
+  void pop() { if (!n) return; g[0] = g[1]; g[1] = 0; --n; }
+  void clear() { g[0] = g[1] = 0; n = 0; }
+  void dropLift() {  // the voice started: never raise the head afterwards
+    uint8_t k = 0;
+    for (uint8_t i = 0; i < n; ++i) if (g[i] != Lift) g[k++] = g[i];
+    for (uint8_t i = k; i < 2; ++i) g[i] = 0;
+    n = k;
+  }
+};
+// Wrap-safe: a timestamp taken after `now` (same loop) is never "expired".
+inline bool waitedTooLong(uint32_t now, uint32_t since) {
+  return static_cast<int32_t>(now - since) > static_cast<int32_t>(pendingMaxMs);
 }
 // After a reply, listening waits for reaction motion (pending or moving) so motor noise never reaches the mic.
 inline bool waitBeforeListening(bool pendingGesture, bool motorActive) { return pendingGesture || motorActive; }
-// Goodbye/error reactions arrive with a final face (sleep/error) that returns after the hold.
-inline bool restoreDue(uint32_t shownMs, bool shown) { return shown && shownMs >= emotionHoldMs; }
-inline bool errorEnd(bool intentional, const char* finalEmotion, bool timeout) {
-  return !intentional || timeout || (finalEmotion && !std::strcmp(finalEmotion, "error"));
+// Goodbye/error faces: the session's end face (sleep/error) returns after the hold AND after the reaction motion.
+inline bool restoreDue(uint32_t shownMs, bool shown, bool motionBusy = false) {
+  return shown && !motionBusy && static_cast<int32_t>(shownMs) >= static_cast<int32_t>(emotionHoldMs);
+}
+// Only a disconnect that ends on the error face counts. last_error_ text is not used: it can be stale
+// (e.g. an earlier tool timeout) and would turn an ordinary goodbye into an error reaction.
+inline bool errorEnd(bool intentional, const char* finalEmotion) {
+  return !intentional || (finalEmotion && !std::strcmp(finalEmotion, "error"));
 }
 }  // namespace ReactionPolicy
