@@ -68,6 +68,39 @@ inline bool lightWord(const std::string& w) {
 }
 inline bool fillerWord(const std::string& w) { return oneOf(w, {"the", "in", "i", "pa", "och", "and", "my", "mina", "min"}); }
 
+// v90: a whole-house target ("lights", "all", "alla lampor") is only allowed when the
+// user's own words this turn mention lamps or "all". Noise that Gemini fills in from the
+// remembered conversation (seen after a reboot: "listening Babbo Sarabanda" -> every lamp yellow) is refused.
+inline bool broadTarget(const std::string& target) {
+  auto t = tokens(target);
+  if (t.empty()) return false;
+  for (const auto& w : t) if (!allWord(w) && !lightWord(w) && !fillerWord(w)) return false;
+  return true;
+}
+inline bool mentionsLightsOrAll(const std::string& userWords) {
+  for (const auto& w : tokens(userWords)) {
+    if (allWord(w) || lightWord(w)) return true;
+    if (oneOf(w, {"alle", "hela", "overallt", "lys", "lyset", "lysene", "lampe", "lampene", "lampa", "lampor", "lamporna",
+                  "tand", "slack", "dimma", "belysning"})) return true;
+    if (w.size() > 5 && (w.compare(0, 5, "lampo") == 0 || w.compare(0, 5, "lampe") == 0)) return true;
+  }
+  return false;
+}
+
+// v90: one Tuya job has a total time budget, so the Live session is never left waiting ~20 s
+// (v88 log: connect timeout 8 s + read timeout + retry = 21 s, and Gemini closed the session).
+inline constexpr uint32_t jobBudgetMs = 10000;
+struct HttpTimeouts { bool skip = false, retry = false; uint32_t connectMs = 0, readMs = 0, handshakeS = 0; };
+inline HttpTimeouts timeoutsFor(uint32_t remainingMs) {
+  HttpTimeouts t;
+  if (remainingMs < 1500) { t.skip = true; return t; }
+  t.connectMs = remainingMs < 8000 ? remainingMs : 8000;
+  t.readMs = remainingMs < 12000 ? remainingMs : 12000;
+  t.handshakeS = t.connectMs / 1000; if (t.handshakeS < 1) t.handshakeS = 1;
+  t.retry = remainingMs >= 3000;
+  return t;
+}
+
 inline bool isLight(const std::string& category) {
   return oneOf(category, {"dj", "dd", "xdd", "fwd", "dc", "tgq", "fsd", "sxd", "mbd", "tyndj", "gyd"});
 }

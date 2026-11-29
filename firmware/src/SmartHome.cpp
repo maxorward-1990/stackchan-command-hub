@@ -68,16 +68,27 @@ static bool syncClock(uint32_t waitMs) {
   return ok;
 }
 
+// v90: deadline of the running job (0 = none); see SmartHomePolicy::jobBudgetMs.
+static uint32_t jobDeadlineMs = 0;
+static uint32_t remainingMs() {
+  if (!jobDeadlineMs) return 60000;
+  const int32_t left = static_cast<int32_t>(jobDeadlineMs - millis());
+  return left > 0 ? static_cast<uint32_t>(left) : 0;
+}
+
 // One signed HTTPS call. Fills `out` with parsed JSON; returns Tuya success flag.
 static bool callOnce(WiFiClientSecure& client, const char* method, const String& path, const String& body,
                  const String& id, const String& secret, const String& token, JsonDocument& out, String& err,
                  JsonDocument* filter = nullptr) {
   if (cancelRequested) { err = "cancelled"; return false; }
+  auto tmo = SmartHomePolicy::timeoutsFor(remainingMs());
+  if (tmo.skip) { err = "tuya_timeout"; return false; }
+  client.setHandshakeTimeout(tmo.handshakeS);
   String t = nowMs();
   std::string toSign = SmartHomePolicy::stringToSign(method, sha256Hex(body).c_str(), path.c_str());
   String sign = hmacUpper(secret, SmartHomePolicy::signPayload(id.c_str(), token.c_str(), t.c_str(), "", toSign));
   HTTPClient http; http.useHTTP10(true); http.setReuse(false);
-  http.setTimeout(12000); http.setConnectTimeout(8000);
+  http.setTimeout(static_cast<uint16_t>(tmo.readMs)); http.setConnectTimeout(static_cast<int32_t>(tmo.connectMs));
   http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
   if (!http.begin(client, String("https://") + SmartHomePolicy::host + path)) { err = "https_begin_failed"; return false; }
   http.addHeader("client_id", id); http.addHeader("sign", sign); http.addHeader("t", t);
@@ -88,6 +99,10 @@ static bool callOnce(WiFiClientSecure& client, const char* method, const String&
   if (status <= 0) {  // TLS alloc can fail transiently while Live audio buffers churn
     http.end(); client.stop(); vTaskDelay(pdMS_TO_TICKS(400));
     if (cancelRequested) { err = "cancelled"; return false; }
+    tmo = SmartHomePolicy::timeoutsFor(remainingMs());
+    if (!tmo.retry) { err = "tuya_timeout"; return false; }  // v90: no second try past the job budget
+    client.setHandshakeTimeout(tmo.handshakeS);
+    http.setTimeout(static_cast<uint16_t>(tmo.readMs)); http.setConnectTimeout(static_cast<int32_t>(tmo.connectMs));
     if (!http.begin(client, String("https://") + SmartHomePolicy::host + path)) { err = "https_begin_failed"; return false; }
     http.addHeader("client_id", id); http.addHeader("sign", sign); http.addHeader("t", t);
     http.addHeader("sign_method", "HMAC-SHA256");
@@ -113,7 +128,7 @@ static bool call(WiFiClientSecure& client, const char* method, const String& pat
                  const String& id, const String& secret, const String& token, JsonDocument& out, String& err,
                  JsonDocument* filter = nullptr) {
   if (callOnce(client, method, path, body, id, secret, token, out, err, filter)) return true;
-  if (!SmartHomePolicy::retryAfterClockSync(out["code"] | -1L) || !syncClock(4000)) return false;
+  if (!SmartHomePolicy::retryAfterClockSync(out["code"] | -1L) || remainingMs() < 6000 || !syncClock(4000)) return false;
   out.clear(); err = "";
   return callOnce(client, method, path, body, id, secret, token, out, err, filter);
 }
@@ -292,7 +307,9 @@ static void worker(void*) {
   Job job; String id, secret; uint32_t token = 0;
   if (lock()) { job = pendingJob; id = clientId; secret = clientSecret; token = pendingToken; unlock(); }
   uint32_t started = millis();
+  jobDeadlineMs = (started + SmartHomePolicy::jobBudgetMs) | 1u;
   JsonDocument out; perform(job, id, secret, out);
+  jobDeadlineMs = 0;
   uint32_t duration = millis() - started; secret = "";
   out["duration_ms"] = duration;
   String serialized; serializeJson(out, serialized);

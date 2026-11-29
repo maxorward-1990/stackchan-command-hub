@@ -7,6 +7,11 @@ Sedan 2026-11-27 är den här mappen firmwarekällan som byggs: v84, fryst fil f
 (GitHub-workflowet Bygg firmware gör samma sak). Versionsnoteringar för v66–v84 finns i `history/`;
 avsnitten nedan är v61-källans ursprungliga noteringar.
 
+## v90 — lampor bara på begäran, kortare väntan på Tuya, omstartsorsak
+- Ett kommando för alla lampor ("lights"/"all") körs bara om dina ord i turen nämner lampor eller "alla"; annars frågar roboten. (v88: efter en omstart hörde Gemini brus, gissade från minnet och gjorde alla tio lampor gula.) Instruktionen säger också att Gemini aldrig ska upprepa en lampbegäran från tidigare i samtalet.
+- Ett Tuya-anrop får högst 10 s totalt (förut upp till 21 s, då hann Gemini stänga sessionen).
+- Vid uppstart loggas `[BOOT] senaste omstart: panic/brownout/task_watchdog …`, och /api/status har `reset_reason_name`; Status-kortet i Command Hub visar "Senaste omstart".
+
 ## v89 — appar tål att man rör roboten
 - Medan en app körs avbryter ett skärmtryck inte appens tal och startar inget samtal; håll inne skärmen för att stoppa appen.
 - Rörelser och huvudtryck räknas även medan appen pratar, och en händelse som redan hänt under steget före "Vänta på" räknas (v88 missade en vältning direkt efter talet).

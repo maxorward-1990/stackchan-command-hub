@@ -24,6 +24,7 @@ export function RobotStatus() {
   const power = obj("power"); const motion = obj("motion"); const clock = obj("clock");
   const pct = typeof power["battery_percent"] === "number" && (power["battery_percent"] as number) >= 0 ? `${power["battery_percent"]} %` : null;
   const stateSv: Record<string, string> = { charging: "laddar", usb: "på USB", ok: "ok", low: "lågt", critical: "kritiskt", unknown: "okänt" };
+  const resetSv: Record<string, string> = { power_on: "påslagen", software: "omstart (begärd)", external_pin: "reset-knapp", usb: "via USB", deep_sleep: "vaknade", panic: "krasch", interrupt_watchdog: "hängde sig (watchdog)", task_watchdog: "hängde sig (watchdog)", other_watchdog: "hängde sig (watchdog)", brownout: "för låg spänning", power_glitch: "strömstörning", cpu_lockup: "krasch (låst CPU)", unknown: "okänd" };
   const motionSv: Record<string, string> = { tap: "knack", lifted: "upplyft", tipped: "vält", upright: "upprätt", none: "–" };
   const rows: [string, string][] = s ? [
     ["Firmware", isWithdrawnVersion(String(s["firmware_version"] ?? "")) ? `${String(s["firmware_version"])} – tillbakadragen, flasha ${LATEST.version}` : String(s["firmware_version"] ?? "–")],
@@ -32,6 +33,7 @@ export function RobotStatus() {
     ["Klocka", typeof clock["utc"] === "string" ? new Date(clock["utc"] as string).toLocaleString("sv-SE") : clock["rtc_available"] ? "inte satt" : "–"],
     ["IP", String(s["wifi_ip"] ?? "–")],
     ["Igång", up !== null ? fmtUptime(up) : "–"],
+    ["Senaste omstart", resetSv[String(s["reset_reason_name"] ?? "")] ?? (typeof s["reset_reason"] === "number" ? `kod ${s["reset_reason"]}` : "–")],
     ["Ledigt minne", heap !== null ? `${Math.round(heap / 1024)} KB` : "–"],
   ] : [];
   return (

@@ -25,6 +25,18 @@ int main() {
   assert(selectTargets(d, "garage").empty());
   assert(selectTargets(d, "").empty());
   assert(selectTargets(d, "outdoor").size() == 1);
+  // v90: whole-house targets need the user's own words to mention lamps or "all".
+  assert(broadTarget("lights") && broadTarget("all") && broadTarget("alla lamporna") && broadTarget("the lights"));
+  assert(!broadTarget("Kitchen LED") && !broadTarget("living room") && !broadTarget(""));
+  assert(!mentionsLightsOrAll("listening Babbo Sarabanda"));             // the v88 reboot noise
+  assert(!mentionsLightsOrAll("Ändra färgen till gul"));
+  assert(mentionsLightsOrAll("Sätt alla lampor på 10%") && mentionsLightsOrAll("tänd lamporna"));
+  assert(mentionsLightsOrAll("släck") && mentionsLightsOrAll("skru på alle lysene") && mentionsLightsOrAll("turn on the lights"));
+  // v90: Tuya job time budget.
+  { auto t = timeoutsFor(10000); assert(!t.skip && t.retry && t.connectMs == 8000 && t.readMs == 10000 && t.handshakeS == 8); }
+  { auto t = timeoutsFor(2500); assert(!t.skip && !t.retry && t.connectMs == 2500 && t.handshakeS == 2); }
+  { auto t = timeoutsFor(60000); assert(t.connectMs == 8000 && t.readMs == 12000); }
+  assert(timeoutsFor(1000).skip);
 
   assert(std::string(switchCode("dj")) == "switch_led" && std::string(switchCode("cz")) == "switch_1");
   assert(std::string(switchCode("cz", true)) == "switch_led");

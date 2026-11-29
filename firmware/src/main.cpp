@@ -49,6 +49,7 @@ SelectedStorage storage;
 #include "ServoGestureController.h"
 #include "CameraCapture.h"
 #include "CameraStream.h"
+#include "ResetReasonPolicy.h"
 
 GeminiLiveProbe gemini;
 MemoryStore memory(storage);
@@ -413,6 +414,10 @@ void setup() {
 // ---- USB serial debug console (type commands in a serial terminal) ----
 static bool g_serial_search_pending = false;
 static void serialHelp() {
+  {  // v90: repeated here, late in boot, so it survives the USB serial reconnect after a crash
+    const int rr = static_cast<int>(esp_reset_reason());
+    Serial.printf("[BOOT] senaste omstart: %s (%d)%s\n", ResetReasonPolicy::name(rr), rr, ResetReasonPolicy::unexpected(rr) ? " – OVÄNTAD" : "");
+  }
   Serial.println("CMD: help | status | mic | search <fraga> | say <text> | listen | stop | api [#id] GET|POST /api/... [json]  ([TID]-rader = svarstider i ms)");
 }
 static void serialMicTest() {

@@ -30,6 +30,7 @@
 #include <mbedtls/base64.h>
 #include <mbedtls/sha256.h>
 #include <math.h>
+#include "ResetReasonPolicy.h"
 
 extern volatile bool g_voice_toggle_requested;
 
@@ -773,6 +774,7 @@ void WebConfigServer::handleStatus() {
   doc["firmware_version"] = kFirmwareVersion;
   doc["uptime_ms"] = millis();
   doc["reset_reason"] = static_cast<int>(esp_reset_reason());
+  doc["reset_reason_name"] = ResetReasonPolicy::name(static_cast<int>(esp_reset_reason()));  // v90
   doc["wake_word_available"] = WakeWord::available();
   doc["wake_word_listening"] = WakeWord::listening();
   doc["wake_method"] = WakeWord::available() ? "wake_word_touch_or_web" : "touch_or_web_button";
