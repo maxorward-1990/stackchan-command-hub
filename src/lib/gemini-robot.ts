@@ -118,10 +118,6 @@ export interface SceneStep { device: string; action: SceneStepAction; brightness
 export interface LocalScene { name: string; steps: SceneStep[] }
 export type HomeAction = "on" | "off" | "brightness" | "color" | "white" | "scene";
 
-/** v91 Personality.expressive values, in UI order. */
-export const EXPRESSIVE_LEVELS = [["off", "Av"], ["little", "Lite"], ["lots", "Mycket"]] as const;
-export type ExpressiveLevel = (typeof EXPRESSIVE_LEVELS)[number][0];
-export const isExpressiveLevel = (v: unknown): v is ExpressiveLevel => EXPRESSIVE_LEVELS.some(([k]) => k === v);
 export const PERSONALITY_STATES = ["neutral", "listening", "thinking", "speaking", "happy", "angry", "sleep"] as const;
 export type PersonalityState = (typeof PERSONALITY_STATES)[number];
 /** v46: "default" | "off" | "solid:#RRGGBB" | "pulse:#RRGGBB" */
@@ -130,8 +126,6 @@ export interface Personality {
   sleep_after_s: number; screen_off_after_s: number; sleep_face: boolean;
   awake_brightness: number; sleep_brightness: number; subtitles: boolean; listen_cue: boolean;
   touch_menu: boolean; nod_on_start: boolean;
-  /** v91: body language while talking in ordinary conversations. */
-  expressive?: ExpressiveLevel;
   status_text?: boolean; listening_waves?: boolean; eyebrows?: boolean; cheeks?: boolean; wake_word?: boolean;
   proximity_control?: boolean; proximity_threshold?: number;
   proximity_threshold_min?: number;
@@ -247,6 +241,9 @@ export const robot = {
   /** v28: one JPEG frame as base64 – works over USB with no network. */
   personality: () => call<{ ok: boolean; personality: Personality }>("/api/personality"),
   savePersonality: (p: Partial<Personality>) => call<{ ok: boolean; personality?: Personality; error?: string }>("/api/personality", p),
+  /** v92: conversation reactions (empty = neutral). */
+  reactions: () => call<{ ok: boolean; reactions: unknown }>("/api/reactions"),
+  saveReactions: (t: Record<string, { emotion: string; gesture: string }>) => call<{ ok: boolean; reactions?: unknown; error?: string }>("/api/reactions", t),
   todos: (body?: { action: "add" | "complete" | "remove" | "clear_done"; text?: string; id?: number }) =>
     call<TodoResponse>("/api/todos", body),
   cameraFrame: () => call<{ ok: boolean; jpeg_base64?: string; jpeg_bytes?: number; error?: string }>("/api/camera/frame", {}),

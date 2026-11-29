@@ -17,7 +17,7 @@
 #include "InternetVisual.h"
 #include "LiveSessionPolicy.h"
 #include "PlaybackMotionPolicy.h"
-#include "ExpressivePolicy.h"
+#include "Reactions.h"
 #include "SpeechPolicy.h"
 #include "AudioDiagnostics.h"
 #include "ScreenImage.h"
@@ -146,7 +146,6 @@ void GeminiLiveProbe::disconnect(bool intentional, const char* finalEmotion) {
   if (pending_motion_response_.length() && tool_bridge_) tool_bridge_->stopMotion();
   queued_tools_.clear();
   pending_motion_response_ = "";
-  clearExpressive(false);
   audio_prefilling_ = true;
   audio_prefill_started_ms_ = 0;
   if (last_error_.length()) Serial.printf("GeminiLive: disconnect reason=%s\n", last_error_.c_str());
@@ -199,11 +198,18 @@ void GeminiLiveProbe::disconnect(bool intentional, const char* finalEmotion) {
   }
   clearWsQueues(true);  // stale audio is discarded; the close event is handled now, as before v38
   if (emotion_) emotion_->setEmotion(intentional ? intentional_disconnect_emotion_.c_str() : "error");
+  listen_after_motion_ = false;
+  if (emotion_) emotion_->setTalkOverlay(false);
+  if (reactionsActive() && ReactionPolicy::errorEnd(intentional, finalEmotion, last_error_.endsWith("timeout"))) {
+    if (tool_bridge_) tool_bridge_->settleLift();
+    react(ReactionPolicy::Error);
+  }
 }
 
 void GeminiLiveProbe::loop() {
   AudioDiagnostics::loop();
   if (AudioDiagnostics::busy()) return;
+  serviceReactions();
   if (interrupt_pending_ && search_handoff_.waiting()) {
     interrupt_pending_ = false; disconnect(true, "neutral"); return;
   }
@@ -314,7 +320,6 @@ void GeminiLiveProbe::loop() {
     return;
   }
   pumpAudio();
-  serviceExpressive();
   if (turn_complete_pending_ && !toolPending()) {
     if (M5.Speaker.isPlaying(1) || audioFifoCount()) {
       if (pollTouchInterrupt()) return;
@@ -498,11 +503,6 @@ void GeminiLiveProbe::sendSetup() {
   instruction += " BROAD WEB RESEARCH: If search_web is declared, use it for current facts, news, prices, comparisons and any request to google, search or check the internet; prefer it over Wikipedia for anything recent. It calls the Tavily search API directly from the robot with the owner's own key; each search uses one credit of a fixed free monthly allowance, so search only when the user asks to search/google/check online or the answer depends on recent facts. Stay silent while it runs and do not call show_information until results arrive. With ok=true, answer in the user's language only from the returned answer and snippets, name source sites, prefer official sources and say when snippets are incomplete or disagree; never claim you read full pages. Never claim you checked online without searched_web=true. Search public questions only, never private memories, credentials or conversation history. If search_web is absent, web search is turned off or has no Tavily key in Command Hub. If it fails, report the actual error briefly, and never invent findings, blame a gateway or suggest paying for anything.";
   if (SmartHome::available()) instruction += " SMART LIGHTS (overrides earlier statements that lamps are unavailable): control_lights switches the owner's own Smart Life lights and sockets via the Tuya cloud. Use it whenever asked to turn on/off, dim or colour lights; match the user's words to the known device names; confirm only what the result lists as changed. Only call it for what the user asks in their latest words: never repeat or redo a light request from earlier in the conversation or from remembered context, and if the latest words are unclear or sound like noise, ask instead of acting. Use 'lights' or 'all' only when the user clearly means every lamp.";
   if (!ToolToggle::on(ToolToggle::Gestures)) instruction += " MOTOR TOOLS ARE DISABLED by the saved head-movement setting. You cannot nod, turn or dance in this session. Do not imitate success with face changes or camera; tell the user to enable Huvudrörelser & gester in Command Hub and start a new conversation.";
-  if (expressiveActive())
-  {
-    const char* body = ExpressivePolicy::instruction(Personality::get().expressive, ToolToggle::on(ToolToggle::Gestures), ToolToggle::on(ToolToggle::Emotions));
-    if (body[0]) { instruction += body; instruction += ExpressivePolicy::kTail; }
-  }
   if (tool_bridge_) instruction += " External services are available only if their tools appear in this session; absence means not configured, not a broken internet connection.";
   char currentUtc[32]; int utcOffset = 0;
   if (ClockPolicy::format(time(nullptr), "UTC", currentUtc, sizeof(currentUtc), utcOffset)) {
@@ -630,6 +630,7 @@ void GeminiLiveProbe::streamAudioDeltaBase64(const String& b64) {
       Serial.println("GeminiLive: input audio committed");
       speaking_ = true;
       if (emotion_) emotion_->setEmotion("speaking");
+      react(ReactionPolicy::Heard);
       stopRealtimeRecord();
       safeMicEnd();
       const bool speakerStarted = M5.Speaker.begin();
@@ -663,7 +664,6 @@ void GeminiLiveProbe::streamAudioDeltaBase64(const String& b64) {
     audio_backpressure_wait_ms_ += waited;
     if (audioFifoCount() >= AUDIO_RING_BUFFERS - 3) { ++audio_dropped_; Serial.println("GeminiLive: audio fifo full"); return; }
     audio_fifo_[audio_fifo_tail_] = {next_audio_buf_, static_cast<size_t>(len / 2)};
-    audio_received_samples_ += static_cast<uint32_t>(len / 2);
     audio_fifo_tail_ = (audio_fifo_tail_ + 1) % AUDIO_RING_BUFFERS;
     next_audio_buf_ = (next_audio_buf_ + 1) % AUDIO_RING_BUFFERS;
     size_t samples = queuedAudioSamples();
@@ -707,7 +707,7 @@ void GeminiLiveProbe::pumpAudio() {
       ++audio_dropped_; Serial.println("GeminiLive: audio chunk queue failed");
     } else {
       ++audio_chunks_;
-      audio_played_samples_ += static_cast<uint32_t>(e.samples);
+      if (!reaction_answered_ && reactionsActive()) react(ReactionPolicy::Answer);  // v92: voice is audible now
     }
     audio_fifo_head_ = (audio_fifo_head_ + 1) % AUDIO_RING_BUFFERS;
     playback_drain_started_ms_ = millis();
@@ -727,6 +727,7 @@ void GeminiLiveProbe::startRealtimeRecord() {
     return;
   }
   if (!realtime_recording_) {
+    resetReactionTurn();
     turn_peak_rms_ = 0;
     Serial.println("GeminiLive: start realtime recording");
     mic_ready_for_speech_ = false;
@@ -810,7 +811,7 @@ void GeminiLiveProbe::finishUserTurn() {
   // Valid Google Live field (automatic activity detection enabled).
   bool sent = wsSend(String("{\"realtimeInput\":{\"audioStreamEnd\":true}}"));
   last_activity_ms_ = now;
-  if (sent) { awaiting_reply_ms_ = now; turn_started_ms_ = now; first_audio_logged_ = false; Serial.println("[TUR] du tryckte klart - svarar nu"); Serial.printf("[TID] start tap peak_rms=%u\n", turn_peak_rms_); }
+  if (sent) { react(ReactionPolicy::Heard); awaiting_reply_ms_ = now; turn_started_ms_ = now; first_audio_logged_ = false; Serial.println("[TUR] du tryckte klart - svarar nu"); Serial.printf("[TID] start tap peak_rms=%u\n", turn_peak_rms_); }
   else { last_error_ = "audio_stream_end_failed"; disconnect(true, "error"); }
 }
 
@@ -849,7 +850,6 @@ void GeminiLiveProbe::requestInterrupt() {
   discard_audio_ = true;
   interrupt_pending_ = true;
   M5.Speaker.stop(1);
-  clearExpressive(false);
   Serial.println("GeminiLive: touch interrupted; reconnecting for speech");
 }
 
@@ -872,6 +872,7 @@ void GeminiLiveProbe::stopConversation() {
   continuous_conversation_ = false;
   if (realtime_recording_) stopRealtimeRecord();
   disconnect(true);
+  reaction_gesture_ = 0; resetReactionTurn();  // v92: an explicit stop never moves after the fact
   if (tool_bridge_) tool_bridge_->returnHeadToNeutral();
 }
 
@@ -1139,7 +1140,6 @@ void GeminiLiveProbe::processWsEvent(WStype_t type, uint8_t* payload, size_t len
       if (self_->pending_motion_response_.length() && self_->tool_bridge_) self_->tool_bridge_->stopMotion();
       self_->queued_tools_.clear();
       self_->pending_motion_response_ = "";
-      self_->clearExpressive(false);
       self_->audio_prefilling_ = true;
       self_->audio_prefill_started_ms_ = 0;
       ScreenImage::clear();
@@ -1309,13 +1309,14 @@ void GeminiLiveProbe::handleToolCalls(JsonArray functionCalls) {
   if (!functionCalls.isNull() && tool_bridge_) {
     Serial.printf("GeminiLive: toolCall count=%u\n", static_cast<unsigned>(functionCalls.size()));
     text_turn_active_ = false;
-    const bool expressive = expressiveActive();
-    bool onlyBodyLanguage = expressive;  // v91: no "thinking" flash in the middle of speech
+    if (emotion_ && !realtime_recording_) emotion_->setEmotion("thinking");
+    react(ReactionPolicy::Heard);  // v92: Gemini answering with a tool means the question was heard
     for (JsonObject fc : functionCalls) {
       const char* n = fc["name"] | "";
-      if (strcmp(n, "set_emotion") && !(PlaybackMotionPolicy::motionTool(n) && (fc["args"]["with_speech"] | false))) onlyBodyLanguage = false;
+      // An explicit head request is the reaction itself: drop a waiting reaction gesture, never lift over it.
+      if (PlaybackMotionPolicy::motionTool(n)) { reaction_gesture_ = 0; reaction_thinking_ = true; break; }
+      if (strcmp(n, "set_emotion") && strcmp(n, "get_robot_status") && strcmp(n, "end_session")) { react(ReactionPolicy::Thinking); break; }
     }
-    if (emotion_ && !realtime_recording_ && !onlyBodyLanguage) emotion_->setEmotion("thinking");
     JsonDocument responseDoc;
     // Gemini Live API docs use camelCase for tool responses:
     // {"toolResponse":{"functionResponses":[...]}}
@@ -1331,65 +1332,8 @@ void GeminiLiveProbe::handleToolCalls(JsonArray functionCalls) {
       last_tool_ = toolName;
       turn_complete_pending_ = false;
       // Face/status do not cut speech; motor tools pause capture until completion.
-      const bool withSpeech = fc["args"]["with_speech"] | false;
-      const bool deferMotion = ExpressivePolicy::deferMotion(expressive, PlaybackMotionPolicy::motionTool(name), withSpeech);
-      bool bodyOk = true;  // v91b: only small gestures count as body language
-      if (deferMotion && toolName == "servo_gesture") bodyOk = ExpressivePolicy::bodyGesture(fc["args"]["gesture"] | "");
-      if (deferMotion && toolName == "head_motion") {
-        float yaw = 0, pitch = 0; size_t n = 0;
-        for (JsonObjectConst st : fc["args"]["steps"].as<JsonArrayConst>()) {
-          ++n; const float x = fabsf(st["x_deg"] | 0.0f), y = fabsf(st["y_deg"] | 0.0f);
-          if (x > yaw) yaw = x;
-          if (y > pitch) pitch = y;
-        }
-        bodyOk = ExpressivePolicy::smallHeadMotion(n, yaw, pitch);
-      }
-      if (expressive && toolName == "set_emotion" && ExpressivePolicy::emptyEmotion(fc["args"]["emotion"] | "")) {
-        auto fr = functionResponses.add<JsonObject>();
-        if (id && id[0]) fr["id"] = id;
-        fr["name"] = name; fr["response"]["ok"] = true;
-        fr["response"]["message"] = "The talking face returns by itself. Keep talking.";
-        Serial.println("[UTTRYCK] neutral/speaking ignored");
-        continue;
-      }
-      bool cosmetic = toolName == "set_emotion" || toolName == "get_robot_status" || deferMotion;
+      bool cosmetic = toolName == "set_emotion" || toolName == "get_robot_status";
       if (realtime_recording_ && !cosmetic) stopRealtimeRecord();
-      if (deferMotion || (toolName == "set_emotion" && ExpressivePolicy::deferEmotion(expressive, fc["args"]["emotion"] | ""))) {
-        // v91: answered at once so the voice never pauses; started by serviceExpressive() while the speaker plays.
-        auto fr = functionResponses.add<JsonObject>();
-        if (id && id[0]) fr["id"] = id;
-        fr["name"] = name;
-        fr["response"]["ok"] = true;
-        if (!deferMotion) {
-          if (emotion_shown_ms_ && emotion_ && speaking_) { emotion_->setTalkOverlay(false); emotion_->setEmotion("speaking"); }
-          strlcpy(deferred_emotion_, fc["args"]["emotion"] | "", sizeof(deferred_emotion_));
-          emotion_shown_ms_ = 0; emotion_at_ = audio_received_samples_;
-          fr["response"]["emotion"] = deferred_emotion_;
-          fr["response"]["starts_with_speech"] = true;
-          fr["response"]["message"] = "Shows while you speak. Keep talking; do not mention it or repeat yourself.";
-          Serial.printf("[UTTRYCK] emotion %s waits for speech\n", deferred_emotion_);
-          continue;
-        }
-        const size_t bytes = measureJson(fc["args"]);
-        if (!deferred_) deferred_ = static_cast<DeferredMotion*>(heap_caps_malloc(sizeof(DeferredMotion) * ExpressivePolicy::maxDeferred, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-        if (bodyOk && deferred_ && ExpressivePolicy::fits(deferred_count_, bytes)) {
-          DeferredMotion& slot = deferred_[deferred_count_];
-          slot.at = audio_received_samples_;
-          strlcpy(slot.name, name, sizeof(slot.name));
-          serializeJson(fc["args"], slot.args, sizeof(slot.args));
-          if (!deferred_count_) deferred_since_ms_ = millis();
-          ++deferred_count_;
-          fr["response"]["starts_with_speech"] = true;
-          fr["response"]["message"] = "Starts when your voice plays. Keep talking; do not mention it or repeat yourself.";
-          Serial.printf("[UTTRYCK] %s waits for speech (queued=%u at_ms=%lu)\n", name, static_cast<unsigned>(deferred_count_), static_cast<unsigned long>(slot.at / 24));
-        } else {
-          fr["response"]["skipped"] = true;
-          fr["response"]["message"] = bodyOk ? "Enough gestures for this reply; skipped. Keep talking."
-                                             : "Not a small body-language gesture; skipped. Keep talking.";
-          Serial.printf("[UTTRYCK] %s skipped (%s)\n", name, !bodyOk ? "not_body_language" : deferred_ ? "full" : "no_psram");
-        }
-        continue;
-      }
       if (toolName == "lookup_wikipedia" || toolName == "search_internet_images" || toolName == "show_internet_image") {
         if (!broadLightsAllowed(fc["args"].as<JsonVariantConst>())) {
           Serial.printf("[LJUS] blockerat: \"%s\" saknar lampor/alla i dina ord\n", (const char*)(fc["args"]["target"] | ""));
@@ -1531,64 +1475,68 @@ void GeminiLiveProbe::sendSearchAnswer() {
   text_turn_active_ = false; text_retry_done_ = true;
 }
 
-bool GeminiLiveProbe::expressiveActive() const {
-  return ExpressivePolicy::active(Personality::get().expressive, RobotApps::running(), DiagnosticMode::active());
+bool GeminiLiveProbe::reactionsActive() const {
+  return ReactionPolicy::active(Reactions::get(), RobotApps::running(), DiagnosticMode::active());
 }
 
-void GeminiLiveProbe::clearExpressive(bool applyPendingEmotion) {
-  if (deferred_count_) Serial.printf("[UTTRYCK] dropped %u motion(s) without speech\n", static_cast<unsigned>(deferred_count_));
-  deferred_count_ = 0;
-  deferred_since_ms_ = 0;
-  expressive_moved_this_turn_ = false;
-  if (applyPendingEmotion && deferred_emotion_[0] && !emotion_shown_ms_ && emotion_) emotion_->setEmotion(deferred_emotion_);
-  deferred_emotion_[0] = 0;
-  emotion_shown_ms_ = 0; emotion_at_ = 0;
-  audio_received_samples_ = audio_played_samples_ = 0;
+void GeminiLiveProbe::resetReactionTurn() {
+  reaction_heard_ = reaction_thinking_ = reaction_answered_ = false;
+  reaction_heard_ms_ = 0;
+  reaction_face_ms_ = 0; reaction_restore_[0] = 0;
   listen_after_motion_ = false;
-  if (emotion_) emotion_->setTalkOverlay(false);
 }
 
-void GeminiLiveProbe::serviceExpressive() {
-  if (listen_after_motion_ && tool_bridge_ &&
-      ExpressivePolicy::resumeListen(true, continuous_conversation_, isReady(), tool_bridge_->motionActive())) {
-    listen_after_motion_ = false;
-    Serial.println("[UTTRYCK] motion settled; listening");
-    startRealtimeRecord();
-  } else if (listen_after_motion_ && (!continuous_conversation_ || !isReady())) listen_after_motion_ = false;
-  if (!deferred_count_ && !deferred_emotion_[0]) return;
+void GeminiLiveProbe::react(uint8_t event) {
+  using namespace ReactionPolicy;
+  if (event >= EventCount || !reactionsActive()) return;
+  if (event == Heard) { if (reaction_heard_) return; reaction_heard_ = true; reaction_heard_ms_ = millis(); }
+  if (event == Thinking) { if (reaction_thinking_ || reaction_answered_) return; reaction_thinking_ = true; reaction_heard_ = true; }
+  if (event == Answer) {
+    if (reaction_answered_) return;
+    reaction_answered_ = true;
+    if (reaction_gesture_ == Lift) reaction_gesture_ = 0;
+    if (tool_bridge_) tool_bridge_->settleLift();
+  }
+  const Reaction& r = Reactions::get().r[event];
+  Serial.printf("[REAKTION] %s face=%s gesture=%s\n", kEventKeys[event], kEmotions[r.emotion], kGestures[r.gesture]);
+  if (r.emotion && emotion_) {
+    if (event == Goodbye || event == Error) {  // the session's end face (sleep/error) returns after the hold
+      strlcpy(reaction_restore_, emotion_->currentEmotion().c_str(), sizeof(reaction_restore_));
+      reaction_face_ms_ = millis() ? millis() : 1;
+    }
+    emotion_->setTalkOverlay(event == Answer && speaking_);  // a face during speech keeps the talking mouth
+    emotion_->setEmotion(kEmotions[r.emotion]);
+  }
+  if (r.gesture) { reaction_gesture_ = r.gesture; reaction_gesture_ms_ = millis(); }
+}
+
+void GeminiLiveProbe::serviceReactions() {
+  using namespace ReactionPolicy;
+  if (!reaction_gesture_ && !listen_after_motion_ && !reaction_face_ms_ && !reaction_heard_) return;
   const uint32_t now = millis();
-  const bool voice = ExpressivePolicy::voicePlaying(speaking_, audio_prefilling_, M5.Speaker.isPlaying(1));
-  if (deferred_emotion_[0]) {
-    if (!emotion_shown_ms_) {
-      if (voice && emotion_ && ExpressivePolicy::reached(audio_played_samples_, emotion_at_)) {
-        emotion_->setTalkOverlay(true);  // eyes/LEDs change, the mouth keeps talking
-        emotion_->setEmotion(deferred_emotion_); emotion_shown_ms_ = now ? now : 1;
-      }
-    } else if (ExpressivePolicy::emotionHoldOver(now - emotion_shown_ms_) || !speaking_) {
-      if (emotion_) emotion_->setTalkOverlay(false);
-      if (speaking_ && emotion_) emotion_->setEmotion("speaking");
-      deferred_emotion_[0] = 0; emotion_shown_ms_ = 0;
+  if (thinkingDue(reaction_heard_, reaction_thinking_, reaction_answered_ || speaking_, now - reaction_heard_ms_) &&
+      awaiting_reply_ms_) react(Thinking);
+  if (restoreDue(now - reaction_face_ms_, reaction_face_ms_ != 0)) {
+    if (emotion_ && reaction_restore_[0] && !continuous_conversation_ && !realtime_recording_) emotion_->setEmotion(reaction_restore_);
+    reaction_face_ms_ = 0; reaction_restore_[0] = 0;
+  }
+  const bool motor = tool_bridge_ && tool_bridge_->motionActive();
+  if (reaction_gesture_) {
+    if (now - reaction_gesture_ms_ > pendingMaxMs) { Serial.println("[REAKTION] gesture dropped (motor busy)"); reaction_gesture_ = 0; }
+    else if (tool_bridge_ && canMove(realtime_recording_, motor)) {
+      const uint8_t g = reaction_gesture_; reaction_gesture_ = 0;
+      tool_bridge_->reactionMotion(g);
+      return;  // motionActive() is true from the next loop
     }
   }
-  if (!deferred_count_ || !tool_bridge_) return;
-  if (ExpressivePolicy::waitExpired(now - deferred_since_ms_)) { clearExpressive(false); return; }
-  if (ExpressivePolicy::tooLate(turn_complete_pending_, audio_received_samples_ - audio_played_samples_)) {
-    Serial.printf("[UTTRYCK] dropped %u motion(s): reply almost over\n", static_cast<unsigned>(deferred_count_));
-    deferred_count_ = 0; return;
+  if (listen_after_motion_) {
+    if (!continuous_conversation_ || !isReady()) listen_after_motion_ = false;
+    else if (!waitBeforeListening(reaction_gesture_ != 0, motor)) {
+      listen_after_motion_ = false;
+      Serial.println("[REAKTION] motion settled; listening");
+      startRealtimeRecord();
+    }
   }
-  DeferredMotion& m = deferred_[0];
-  if (!ExpressivePolicy::reached(audio_played_samples_, m.at)) return;
-  if (!ExpressivePolicy::startMotion(voice, tool_bridge_->motionActive(), now - expressive_last_ms_,
-                                     !expressive_moved_this_turn_, Personality::get().expressive)) return;
-  LiveSetupAllocator allocator;
-  JsonDocument args(&allocator);
-  if (deserializeJson(args, m.args) == DeserializationError::Ok) {
-    String result = tool_bridge_->handleFunctionCall(String(m.name), args.as<JsonVariantConst>(), String());
-    logReadable("[UTTRYCK] started", result.c_str(), 160);
-  }
-  expressive_last_ms_ = now; expressive_moved_this_turn_ = true;
-  --deferred_count_;
-  if (deferred_count_) memmove(&deferred_[0], &deferred_[1], sizeof(DeferredMotion) * deferred_count_);
 }
 
 void GeminiLiveProbe::finishTurn() {
@@ -1600,7 +1548,6 @@ void GeminiLiveProbe::finishTurn() {
   audio_prefilling_ = true;
   audio_prefill_started_ms_ = 0;
   awaiting_reply_ms_ = 0;
-  clearExpressive(true);  // v91: unplayed motions are dropped; a face without speech is still shown
   flushOutputTranscript();
   if (turn_started_ms_) { Serial.printf("[TID] uppspelning_klar_ms=%lu\n", static_cast<unsigned long>(millis() - turn_started_ms_)); turn_started_ms_ = 0; }
   Serial.printf("GeminiLive: turn drained chunks=%lu dropped=%lu wait_ms=%lu\n",
@@ -1610,11 +1557,20 @@ void GeminiLiveProbe::finishTurn() {
       static_cast<unsigned long>(audio_underruns_), static_cast<unsigned long>(audio_peak_samples_ / 24));
   user_turn_end_pending_ = false;
   turn_silence_tail_.cancel();
-  if (end_session_requested_) { disconnect(true, "sleep"); return; }
+  const bool reacting = reactionsActive();
+  if (emotion_) emotion_->setTalkOverlay(false);
+  if (reacting && tool_bridge_) tool_bridge_->settleLift();
+  if (end_session_requested_) {
+    disconnect(true, "sleep");
+    if (reacting) react(ReactionPolicy::Goodbye);  // after the farewell drained; face returns to sleep after the hold
+    return;
+  }
   resume_conversation_after_text_ = false;
-  if (ExpressivePolicy::deferListen(continuous_conversation_, isReady(), tool_bridge_ && tool_bridge_->motionActive())) {
-    listen_after_motion_ = true;  // v91c: started by serviceExpressive() when the motor settles
-    Serial.println("[UTTRYCK] reply done; listening after motion");
+  if (reacting) react(ReactionPolicy::Done);
+  if (reacting && continuous_conversation_ && isReady() &&
+      ReactionPolicy::waitBeforeListening(reaction_gesture_ != 0, tool_bridge_ && tool_bridge_->motionActive())) {
+    listen_after_motion_ = true;  // started by serviceReactions() when the motor is free
+    Serial.println("[REAKTION] listening after motion");
   } else if (continuous_conversation_ && isReady()) startRealtimeRecord();
   else { warm_idle_ = true; warm_started_ms_ = millis(); if (emotion_) emotion_->setEmotion("neutral"); }
 }

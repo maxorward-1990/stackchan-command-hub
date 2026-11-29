@@ -87,12 +87,3 @@ describe("live personality controls", () => {
     expect(transport.serial.mock.calls).toEqual([["POST", "/api/personality", personality]]);
   });
 });
-describe("v91 expressive setting", () => {
-  it("accepts only the firmware's levels, in Av/Lite/Mycket order", async () => {
-    const { EXPRESSIVE_LEVELS, isExpressiveLevel } = await import("./gemini-robot");
-    expect(EXPRESSIVE_LEVELS.map(([k]) => k)).toEqual(["off", "little", "lots"]);
-    expect(isExpressiveLevel("little")).toBe(true);
-    expect(isExpressiveLevel("mycket")).toBe(false);
-    expect(isExpressiveLevel(undefined)).toBe(false);
-  });
-});

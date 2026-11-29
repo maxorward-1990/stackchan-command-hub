@@ -21,6 +21,7 @@
 #include "FirmwareVersion.h"
 #include "TalkTouchPolicy.h"
 #include "Personality.h"
+#include "Reactions.h"
 #include "WakeWord.h"
 #include "WakeWordPolicy.h"
 #include "IdleMemoryPolicy.h"
@@ -325,6 +326,7 @@ void setup() {
     SmartHome::attachStorage(storage);
     RobotApps::begin(storage, sd_ok);  // v85: owner's apps in /rapps
     Personality::begin(storage);
+    Reactions::begin(storage);  // v92: owner's conversation reactions (empty = neutral)
     bool memory_ok = memory.begin(policy);
     Serial.printf("MemoryStore status: %s session=%s day=%s\n",
                   memory_ok ? "ok" : "failed",

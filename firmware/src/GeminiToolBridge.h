@@ -28,7 +28,11 @@ class GeminiToolBridge {
   void setMemoryStore(MemoryStore* memory) { memory_ = memory; }
   bool motionActive() const;
   void stopMotion() { servoGestures_.stop(); }
-  void returnHeadToNeutral() { servoGestures_.returnToNeutral(); }
+  void returnHeadToNeutral() { lifted_ = false; servoGestures_.returnToNeutral(); }
+  // v92 reactions: start one ReactionPolicy gesture now (caller checks mic/motor); Lift raises the head
+  // from the current anchor and settleLift() returns it there exactly.
+  bool reactionMotion(uint8_t gesture);
+  void settleLift();
 
   String functionDeclarationsJson();
   String handleFunctionCall(const String& name, const JsonVariantConst& args,
@@ -38,6 +42,8 @@ class GeminiToolBridge {
   ToolGatewayClient& gateway_;
   EmotionController& emotion_;
   ServoGestureController& servoGestures_;
+  bool lifted_ = false;
+  int liftFromX_ = 0, liftFromY_ = 0;
   CameraCapture& camera_;
   GeminiLiveProbe* gemini_ = nullptr;
   MemoryStore* memory_ = nullptr;

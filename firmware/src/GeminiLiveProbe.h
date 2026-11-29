@@ -133,19 +133,17 @@ class GeminiLiveProbe {
   void handleToolCalls(JsonArray functionCalls);
   void dispatchQueuedTool();
   JsonDocument queued_tools_;
-  // v91 expressive body language: motions waiting for the voice live in one lazily allocated PSRAM block.
-  struct DeferredMotion { char name[16]; char args[768]; uint32_t at; };  // at = audio samples received when called
-  DeferredMotion* deferred_ = nullptr;
-  uint8_t deferred_count_ = 0;
-  uint32_t deferred_since_ms_ = 0, expressive_last_ms_ = 0;
-  bool expressive_moved_this_turn_ = false;
+  // v92 owner reactions (Reactions/ReactionPolicy): per-turn flags, one pending gesture, timed face restore.
+  bool reaction_heard_ = false, reaction_thinking_ = false, reaction_answered_ = false;
+  uint32_t reaction_heard_ms_ = 0;
+  uint8_t reaction_gesture_ = 0;
+  uint32_t reaction_gesture_ms_ = 0, reaction_face_ms_ = 0;
+  char reaction_restore_[12] = "";
   bool listen_after_motion_ = false;
-  char deferred_emotion_[12] = "";
-  uint32_t emotion_shown_ms_ = 0, emotion_at_ = 0;
-  uint32_t audio_received_samples_ = 0, audio_played_samples_ = 0;  // this turn, for syncing body language
-  bool expressiveActive() const;
-  void clearExpressive(bool applyPendingEmotion);
-  void serviceExpressive();
+  bool reactionsActive() const;
+  void react(uint8_t event);
+  void resetReactionTurn();
+  void serviceReactions();
   String pending_motion_response_;
   uint32_t motion_started_ms_ = 0, motion_settled_ms_ = 0;
   uint32_t audio_prefill_started_ms_ = 0;

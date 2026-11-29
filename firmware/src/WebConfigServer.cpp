@@ -19,6 +19,7 @@
 #include "SmartHomePolicy.h"
 #include "TodoStore.h"
 #include "Personality.h"
+#include "Reactions.h"
 #include "DiagnosticMode.h"
 #include "RobotApps.h"
 #include <esp_system.h>
@@ -631,6 +632,19 @@ void WebConfigServer::registerRoutes() {
     if (err.length()) { out["ok"] = false; out["error"] = err; sendJson(400, out); return; }
     emotion_.applyPersonality();
     out["ok"] = true; Personality::toJson(out["personality"].to<JsonObject>()); sendJson(200, out);
+  });
+  // v92: owner-defined conversation reactions (event -> face + small gesture); empty = neutral.
+  on("/api/reactions", HTTP_GET, [this]() {
+    if (!requireAuth()) return;
+    JsonDocument out; out["ok"] = true; Reactions::toJson(out["reactions"].to<JsonObject>()); sendJson(200, out);
+  });
+  on("/api/reactions", HTTP_POST, [this]() {
+    if (!requireAuth()) return;
+    JsonDocument in, out;
+    if (deserializeJson(in, readBody())) { out["ok"] = false; out["error"] = "invalid_json"; sendJson(400, out); return; }
+    String err = Reactions::update(in.as<JsonVariantConst>());
+    if (err.length()) { out["ok"] = false; out["error"] = err; sendJson(400, out); return; }
+    out["ok"] = true; Reactions::toJson(out["reactions"].to<JsonObject>()); sendJson(200, out);
   });
   // v29: robot-local to-do list, same store as the voice tool.
   on("/api/todos", HTTP_GET, [this]() {
