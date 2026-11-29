@@ -44,12 +44,16 @@ inline bool heardSpeech(uint16_t turnPeakRms) { return turnPeakRms >= kSpeechRms
 // "blip"); a confirmed touch silences the robot at once (Begin), release then interrupts and listens
 // (Released), and a kEndHoldMs hold ends the conversation without listening again (Held, owner task 1).
 constexpr uint32_t kInterruptConfirmMs = 60;
+// The head sensor (Si12T) also interrupted a long answer by itself (owner, 2026-11-29); while the robot
+// speaks a head touch must last longer. Idle head taps still start at once.
+constexpr uint32_t kHeadInterruptConfirmMs = 150;
 struct SpeechTouch {
   enum class Event { None, Blip, Begin, Released, Held };
   bool down = false;     // finger on the screen (as last seen)
   bool fired = false;    // this press already began an interrupt (or predates the conversation)
   bool holding = false;  // Begin happened, waiting for release or the end hold
   uint32_t downSince = 0, lastPressMs = 0;
+  uint32_t confirmMs = kInterruptConfirmMs;
   // A press that is already down when a conversation starts never interrupts it.
   void reset(bool pressed, uint32_t now) { down = pressed; fired = pressed; holding = false; downSince = now; }
   Event update(bool pressed, uint32_t now, bool mayInterrupt) {
@@ -57,11 +61,11 @@ struct SpeechTouch {
     if (!pressed && down) {
       down = false; lastPressMs = now - downSince;
       if (holding) { holding = false; return Event::Released; }
-      return (!fired && lastPressMs < kInterruptConfirmMs) ? Event::Blip : Event::None;
+      return (!fired && lastPressMs < confirmMs) ? Event::Blip : Event::None;
     }
     if (!pressed) return Event::None;
     const uint32_t held = now - downSince;
-    if (!fired && mayInterrupt && held >= kInterruptConfirmMs) { fired = true; holding = true; return Event::Begin; }
+    if (!fired && mayInterrupt && held >= confirmMs) { fired = true; holding = true; return Event::Begin; }
     if (holding && held >= kEndHoldMs) { holding = false; return Event::Held; }
     return Event::None;
   }

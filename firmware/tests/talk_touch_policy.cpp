@@ -45,5 +45,10 @@ int main() {
     assert(s.update(true, 9000, true) == E::None && s.update(false, 9100, true) == E::None);
     s.reset(false, 0);
     assert(s.update(true, UINT32_MAX - 20, true) == E::None && s.update(true, 40, true) == E::Begin);  // wrap
+    SpeechTouch head; head.confirmMs = kHeadInterruptConfirmMs;            // head sensor: 150 ms
+    assert(head.update(true, 0, true) == E::None && head.update(true, 149, true) == E::None);
+    assert(head.update(false, 149, true) == E::Blip && head.lastPressMs == 149);
+    assert(head.update(true, 1000, true) == E::None && head.update(true, 1150, true) == E::Begin);
+    static_assert(kHeadInterruptConfirmMs > kInterruptConfirmMs);
   }
 }
