@@ -701,9 +701,11 @@ void loop() {
   }
   streamWasActive = streamActive;
   bool touched = M5StackChan.TouchSensor.wasPressed();
+  const char* touchSource = touched ? "head" : "screen_tap";  // v98: logged when a touch interrupts speech
   if (touched && (!robotBusy() || RobotApps::running()) && RobotApps::onHeadTouch()) { touched = false; g_last_human_activity_ms = millis(); }  // v85: an app owns head touch (v89: also while it talks)
   if (g_voice_toggle_requested) {
     g_voice_toggle_requested = false;
+    touchSource = "http_toggle";
     Serial.println("HTTP voice toggle requested");
     touched = true;
   }
@@ -720,6 +722,8 @@ void loop() {
   } else {
     using namespace TouchMenuPolicy;
     if (screen_pressed && !last_screen_pressed) { press_start_ms = now; press_consumed = false; }
+    // v98: a press taken by the speaking interrupt (silence / release = listen / hold = end) is not a tap or hold here.
+    if (gemini.screenTouchOwned()) press_consumed = true;
     // v30: track when a conversation stops so a hold racing a timeout never opens the menu.
     static bool conv_was_active = false; static uint32_t conv_ended_ms = 0;
     bool conv_now = gemini.continuousConversation();
@@ -773,6 +777,9 @@ void loop() {
         FocusApp::stop(); emotion.forceRedraw(); Serial.println("Display tap: focus widget stop");
       } else if (RobotApps::running()) {
         Serial.println("Display tap: ignored (robot app running; hold to stop it)");
+      } else if (gemini.canInterrupt()) {
+        // v98: while it speaks the screen is handled by GeminiLiveProbe's speech touch (>= 60 ms); shorter = blip.
+        Serial.printf("Display tap ignored while speaking x=%d y=%d\n", t.x, t.y);
       } else {
         // Short tap = talk/interrupt.
         Serial.printf("Display tap x=%d y=%d\n", t.x, t.y);
@@ -849,7 +856,7 @@ void loop() {
       emotion.setEmotion("neutral");
       drawStatus("dialog off");
     } else if (tap == Action::Interrupt) {
-      gemini.requestInterrupt();
+      gemini.requestInterrupt(woke ? "wake" : touchSource);
     } else if (tap == Action::SendTurn) {
       // v29: second tap = "I'm done talking", answer now instead of waiting for silence.
       if (gemini.endUserTurn()) drawStatus("dialog: thinking...");

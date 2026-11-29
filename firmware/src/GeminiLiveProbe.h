@@ -77,13 +77,18 @@ class GeminiLiveProbe {
   void setContinuousConversation(bool enabled) { continuous_conversation_ = enabled; }
   bool requestConversationStart();
   void stopConversation();
-  void requestInterrupt();
+  void requestInterrupt(const char* source = "api");
   bool pollTouchInterrupt();
+  // v98: the latest screen press was taken by a speaking interrupt; the main loop must not also treat it as a tap/hold.
+  bool screenTouchOwned() const { return speech_touch_.fired && (speech_touch_.down || speech_touch_.holding || interrupt_touch_consumed_); }
+  void trackSpeechTouch(bool pressed);
+  TalkTouchPolicy::SpeechTouch speech_touch_;
+  int16_t speech_touch_x_ = 0, speech_touch_y_ = 0;
+  bool end_hold_pending_ = false;
   bool consumeInterruptTouch() { bool value = interrupt_touch_consumed_; interrupt_touch_consumed_ = false; return value; }
   bool interrupt_touch_consumed_ = false;
   bool interrupt_pending_ = false;
   bool discard_audio_ = false;
-  bool interrupt_touch_down_ = false;
   void requestSessionEnd(const String& reason = "");
   void startRealtimeRecord();
   void stopRealtimeRecord();

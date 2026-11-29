@@ -38,4 +38,32 @@ struct SilenceTail {
   bool done(uint32_t now) const { return !remainingMs && static_cast<int32_t>(now - nextMs) >= 0; }
 };
 inline bool heardSpeech(uint16_t turnPeakRms) { return turnPeakRms >= kSpeechRms; }
+
+// v98: screen touch while the robot speaks. v97 interrupted on the first raw touch sample, and the robot
+// cut itself off twice from phantom touches. Now a touch must last kInterruptConfirmMs (shorter = logged
+// "blip"); a confirmed touch silences the robot at once (Begin), release then interrupts and listens
+// (Released), and a kEndHoldMs hold ends the conversation without listening again (Held, owner task 1).
+constexpr uint32_t kInterruptConfirmMs = 60;
+struct SpeechTouch {
+  enum class Event { None, Blip, Begin, Released, Held };
+  bool down = false;     // finger on the screen (as last seen)
+  bool fired = false;    // this press already began an interrupt (or predates the conversation)
+  bool holding = false;  // Begin happened, waiting for release or the end hold
+  uint32_t downSince = 0, lastPressMs = 0;
+  // A press that is already down when a conversation starts never interrupts it.
+  void reset(bool pressed, uint32_t now) { down = pressed; fired = pressed; holding = false; downSince = now; }
+  Event update(bool pressed, uint32_t now, bool mayInterrupt) {
+    if (pressed && !down) { down = true; fired = false; holding = false; downSince = now; return Event::None; }
+    if (!pressed && down) {
+      down = false; lastPressMs = now - downSince;
+      if (holding) { holding = false; return Event::Released; }
+      return (!fired && lastPressMs < kInterruptConfirmMs) ? Event::Blip : Event::None;
+    }
+    if (!pressed) return Event::None;
+    const uint32_t held = now - downSince;
+    if (!fired && mayInterrupt && held >= kInterruptConfirmMs) { fired = true; holding = true; return Event::Begin; }
+    if (holding && held >= kEndHoldMs) { holding = false; return Event::Held; }
+    return Event::None;
+  }
+};
 }

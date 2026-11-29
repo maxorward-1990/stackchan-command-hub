@@ -465,7 +465,7 @@ void WebConfigServer::registerRoutes() {
     if (!requireAuth()) return;
     JsonDocument doc;
     bool speaking = gemini_.canInterrupt();
-    if (speaking) gemini_.requestInterrupt();
+    if (speaking) gemini_.requestInterrupt("http");
     doc["ok"] = speaking;
     doc["interrupt_requested"] = speaking;
     sendJson(speaking ? 202 : 409, doc);

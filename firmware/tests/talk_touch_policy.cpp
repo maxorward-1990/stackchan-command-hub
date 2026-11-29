@@ -25,4 +25,25 @@ int main() {
   tail.start(2000, 900); assert(tail.remainingMs == 1200 && tail.due(2000));
   assert(holdThresholdMs(false) == 900);                        // menu keeps 0.9 s
   assert(!heardSpeech(249) && heardSpeech(250));
+  { // v98 speaking touch: blips ignored, confirmed touch silences, release = listen, 1 s hold = end
+    using E = SpeechTouch::Event;
+    SpeechTouch s;
+    assert(s.update(true, 1000, true) == E::None);
+    assert(s.update(true, 1059, true) == E::None);
+    assert(s.update(false, 1059, true) == E::Blip && s.lastPressMs == 59);   // phantom: never interrupts
+    assert(s.update(true, 2000, true) == E::None);
+    assert(s.update(true, 2060, true) == E::Begin);
+    assert(s.update(true, 2500, true) == E::None);
+    assert(s.update(false, 2600, true) == E::Released && s.lastPressMs == 600);
+    assert(s.update(true, 3000, true) == E::None && s.update(true, 3070, true) == E::Begin);
+    assert(s.update(true, 3999, true) == E::None && s.update(true, 4000, true) == E::Held);
+    assert(s.update(true, 5000, true) == E::None);                          // still held: nothing more
+    assert(s.update(false, 5100, false) == E::None);                        // release after the end
+    assert(s.update(true, 6000, false) == E::None && s.update(true, 6200, false) == E::None);
+    assert(s.update(false, 6300, false) == E::None);                        // not speaking: main loop owns taps
+    s.reset(true, 7000);                                                    // finger already down at start
+    assert(s.update(true, 9000, true) == E::None && s.update(false, 9100, true) == E::None);
+    s.reset(false, 0);
+    assert(s.update(true, UINT32_MAX - 20, true) == E::None && s.update(true, 40, true) == E::Begin);  // wrap
+  }
 }

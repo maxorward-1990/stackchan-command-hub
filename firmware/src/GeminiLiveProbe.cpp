@@ -217,6 +217,14 @@ void GeminiLiveProbe::disconnect(bool intentional, const char* finalEmotion) {
 void GeminiLiveProbe::loop() {
   AudioDiagnostics::loop();
   if (AudioDiagnostics::busy()) return;
+  trackSpeechTouch(M5.Touch.getCount() > 0);
+  if (end_hold_pending_) {  // v98 (task 1): holding the screen while it speaks ends the conversation, no new listening
+    end_hold_pending_ = false; interrupt_pending_ = false;
+    Serial.println("Display long press: end conversation (while speaking)");
+    stopConversation();
+    if (emotion_) emotion_->setEmotion("neutral");
+    return;
+  }
   serviceReactions();
   if (interrupt_pending_ && search_handoff_.waiting()) {
     interrupt_pending_ = false; disconnect(true, "neutral"); return;
@@ -883,7 +891,7 @@ bool GeminiLiveProbe::requestConversationStart() {
   input_queue_.clear();
   user_turn_end_pending_ = false;
   turn_silence_tail_.cancel();
-  interrupt_touch_down_ = M5.Touch.getCount() > 0;
+  speech_touch_.reset(M5.Touch.getCount() > 0, millis());
   continuous_conversation_ = true;
   pending_start_recording_ = true;
   listening_cue_pending_ = true;
@@ -898,23 +906,52 @@ bool GeminiLiveProbe::requestConversationStart() {
   return realtime_recording_ || (cold && pending_start_recording_);  // v80: deferred mic start
 }
 
-void GeminiLiveProbe::requestInterrupt() {
+void GeminiLiveProbe::requestInterrupt(const char* source) {
   if (!canInterrupt()) return;
   interrupt_touch_consumed_ = true;
   discard_audio_ = true;
   interrupt_pending_ = true;
   M5.Speaker.stop(1);
-  Serial.println("GeminiLive: touch interrupted; reconnecting for speech");
+  Serial.printf("GeminiLive: touch interrupted; reconnecting for speech source=%s\n", source ? source : "?");
 }
 
 bool GeminiLiveProbe::pollTouchInterrupt() {
   M5.update();
-  bool down = M5.Touch.getCount() > 0;
+  trackSpeechTouch(M5.Touch.getCount() > 0);
+  return discard_audio_;
+}
+
+// v98: also called at the top of loop() (without M5.update, the main loop already updated touch state).
+void GeminiLiveProbe::trackSpeechTouch(bool pressed) {
+  using E = TalkTouchPolicy::SpeechTouch::Event;
+  const bool wasDown = speech_touch_.down;
   // v31: a text/USB turn waiting for its first reply ignores taps so tests are not hijacked.
   // v89: a running robot app owns the screen; a tap must not cut its speech (the owner touched it while tipping the robot).
-  if (down && !interrupt_touch_down_ && !text_turn_active_ && !RobotApps::running()) requestInterrupt();
-  interrupt_touch_down_ = down;
-  return discard_audio_;
+  const bool mayInterrupt = canInterrupt() && !text_turn_active_ && !RobotApps::running();
+  const E e = speech_touch_.update(pressed, millis(), mayInterrupt);
+  if (pressed && !wasDown) { auto d = M5.Touch.getDetail(); speech_touch_x_ = d.x; speech_touch_y_ = d.y; }
+  switch (e) {
+    case E::Blip:
+      if (mayInterrupt) Serial.printf("[TOUCH] ignored screen blip ms=%lu x=%d y=%d\n",
+                                      static_cast<unsigned long>(speech_touch_.lastPressMs), speech_touch_x_, speech_touch_y_);
+      break;
+    case E::Begin:
+      interrupt_touch_consumed_ = true;
+      discard_audio_ = true;
+      M5.Speaker.stop(1);
+      Serial.printf("[TOUCH] screen x=%d y=%d while speaking: silenced (release = listen, hold %lu ms = end)\n",
+                    speech_touch_x_, speech_touch_y_, static_cast<unsigned long>(TalkTouchPolicy::kEndHoldMs));
+      break;
+    case E::Released:
+      interrupt_pending_ = true;
+      Serial.printf("GeminiLive: touch interrupted; reconnecting for speech source=screen held_ms=%lu\n",
+                    static_cast<unsigned long>(speech_touch_.lastPressMs));
+      break;
+    case E::Held:
+      end_hold_pending_ = true;
+      break;
+    default: break;
+  }
 }
 
 void GeminiLiveProbe::stopConversation() {
