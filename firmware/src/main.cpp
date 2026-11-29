@@ -702,25 +702,22 @@ void loop() {
   streamWasActive = streamActive;
   bool touched = M5StackChan.TouchSensor.wasPressed();
   const char* touchSource = touched ? "head" : "screen_tap";  // v98: logged when a touch interrupts speech
-  {  // v98: while it speaks, a head touch must last kHeadInterruptConfirmMs (phantom head touches cut answers)
-    static TalkTouchPolicy::SpeechTouch head = [] { TalkTouchPolicy::SpeechTouch s; s.confirmMs = TalkTouchPolicy::kHeadInterruptConfirmMs; return s; }();
+  {  // v98: the head sensor never interrupts speech (phantom head touches cut answers; quick real taps already
+     // read as 150+ ms at intensity 3, so duration cannot tell them apart). Only the screen interrupts; idle head
+     // taps still start a conversation. Ignored head touches are logged for the phantom-touch diagnosis.
+    static bool headDown = false, headDuringSpeech = false;
+    static uint32_t headSince = 0;
     static uint8_t headPeak = 0;
-    const bool speaking = gemini.canInterrupt() && !RobotApps::running();
+    const bool speaking = TalkTouchPolicy::headIgnoredWhileSpeaking(gemini.canInterrupt(), RobotApps::running());
     const bool down = M5StackChan.TouchSensor.isPressed();
     const auto& in = M5StackChan.TouchSensor.getIntensities();
-    if (down) for (uint8_t v : in) if (v > headPeak) headPeak = v;
-    using E = TalkTouchPolicy::SpeechTouch::Event;
-    const E e = head.update(down, millis(), speaking);
-    if (speaking) touched = false;  // only a confirmed head touch interrupts speech
-    if (e == E::Begin) {
-      touched = true;
-      Serial.printf("[TOUCH] head held %lu ms while speaking intensity=%u/%u/%u\n",
-                    static_cast<unsigned long>(TalkTouchPolicy::kHeadInterruptConfirmMs), in[0], in[1], in[2]);
-    } else if (e == E::Blip && speaking) {
-      Serial.printf("[TOUCH] ignored head blip ms=%lu peak_intensity=%u\n",
-                    static_cast<unsigned long>(head.lastPressMs), headPeak);
-    }
-    if (!down) headPeak = 0;
+    if (down && !headDown) { headSince = millis(); headPeak = 0; headDuringSpeech = false; }
+    if (down) { for (uint8_t v : in) if (v > headPeak) headPeak = v; if (speaking) headDuringSpeech = true; }
+    if (!down && headDown && headDuringSpeech)
+      Serial.printf("[TOUCH] head ignored while speaking ms=%lu peak_intensity=%u\n",
+                    static_cast<unsigned long>(millis() - headSince), headPeak);
+    headDown = down;
+    if (speaking) touched = false;
   }
   if (touched && (!robotBusy() || RobotApps::running()) && RobotApps::onHeadTouch()) { touched = false; g_last_human_activity_ms = millis(); }  // v85: an app owns head touch (v89: also while it talks)
   if (g_voice_toggle_requested) {

@@ -44,9 +44,10 @@ inline bool heardSpeech(uint16_t turnPeakRms) { return turnPeakRms >= kSpeechRms
 // "blip"); a confirmed touch silences the robot at once (Begin), release then interrupts and listens
 // (Released), and a kEndHoldMs hold ends the conversation without listening again (Held, owner task 1).
 constexpr uint32_t kInterruptConfirmMs = 60;
-// The head sensor (Si12T) also interrupted a long answer by itself (owner, 2026-11-29); while the robot
-// speaks a head touch must last longer. Idle head taps still start at once.
-constexpr uint32_t kHeadInterruptConfirmMs = 150;
+// The head sensor (Si12T) also interrupted a long answer by itself (owner, 2026-11-29), and real quick taps
+// already read as 150+ ms at full intensity, so while the robot speaks the head is ignored (owner's choice);
+// a running robot app keeps its head touch. Idle head taps still start at once.
+inline bool headIgnoredWhileSpeaking(bool canInterrupt, bool robotAppRunning) { return canInterrupt && !robotAppRunning; }
 struct SpeechTouch {
   enum class Event { None, Blip, Begin, Released, Held };
   bool down = false;     // finger on the screen (as last seen)
