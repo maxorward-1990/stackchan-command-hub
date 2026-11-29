@@ -29,4 +29,11 @@ int main() {
   assert(LiveSessionPolicy::shouldRetryText(true, false, 11000, 1000));
   assert(!LiveSessionPolicy::shouldRetryText(true, true, 50000, 1000));
   assert(!LiveSessionPolicy::shouldRetryText(false, false, 50000, 1000));
+  // v94 double-buffered capture.
+  assert(LiveSessionPolicy::queueMoreCaptures(0, false) && LiveSessionPolicy::queueMoreCaptures(1, false));
+  assert(!LiveSessionPolicy::queueMoreCaptures(2, false) && !LiveSessionPolicy::queueMoreCaptures(0, true));
+  assert(!LiveSessionPolicy::oldestCaptureDone(0, 0) && !LiveSessionPolicy::oldestCaptureDone(2, 2));
+  assert(LiveSessionPolicy::oldestCaptureDone(2, 1) && LiveSessionPolicy::oldestCaptureDone(1, 0));
+  assert(LiveSessionPolicy::lostMs(1800, 750) == 1050 && LiveSessionPolicy::lostMs(500, 750) == 0);
+  return 0;
 }

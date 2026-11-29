@@ -31,6 +31,10 @@ int main() {
   assert(!mentionsLightsOrAll("listening Babbo Sarabanda"));             // the v88 reboot noise
   assert(!mentionsLightsOrAll("Ändra färgen till gul"));
   assert(mentionsLightsOrAll("Sätt alla lampor på 10%") && mentionsLightsOrAll("tänd lamporna"));
+  // v94: scenes need their name (or lights) in the user's own latest words.
+  assert(!sceneMentioned("dans ma ville", "Hallamporna på"));
+  assert(sceneMentioned("kör hallamporna", "Hallamporna på") && sceneMentioned("hallampan tack", "Hallamporna på"));
+  assert(!sceneMentioned("", "Hallamporna på") && !sceneMentioned("på", "Hallamporna på"));
   assert(mentionsLightsOrAll("släck") && mentionsLightsOrAll("skru på alle lysene") && mentionsLightsOrAll("turn on the lights"));
   // v90: Tuya job time budget.
   { auto t = timeoutsFor(10000); assert(!t.skip && t.retry && t.connectMs == 8000 && t.readMs == 10000 && t.handshakeS == 8); }

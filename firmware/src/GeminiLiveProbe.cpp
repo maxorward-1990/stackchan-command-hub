@@ -92,11 +92,11 @@ bool GeminiLiveProbe::begin(const char* api_key) {
       memset(audio_buf_[i], 0, AUDIO_BUFFER_BYTES);
     }
   }
-  if (!rec_buf_) {
-    rec_buf_ = static_cast<int16_t*>(ps_malloc(RT_REC_SAMPLES * sizeof(int16_t)));
-    if (!rec_buf_) rec_buf_ = static_cast<int16_t*>(malloc(RT_REC_SAMPLES * sizeof(int16_t)));
+  if (!rec_buf_) {  // v94: two 4 KB capture slots in one PSRAM block
+    rec_buf_ = static_cast<int16_t*>(ps_malloc(2 * RT_REC_SAMPLES * sizeof(int16_t)));
     if (!rec_buf_) return false;
-    memset(rec_buf_, 0, RT_REC_SAMPLES * sizeof(int16_t));
+    memset(rec_buf_, 0, 2 * RT_REC_SAMPLES * sizeof(int16_t));
+    rec_slot_[0] = rec_buf_; rec_slot_[1] = rec_buf_ + RT_REC_SAMPLES;
   }
 
   configured_ = (api_key_ && api_key_[0]);
@@ -153,7 +153,7 @@ void GeminiLiveProbe::disconnect(bool intentional, const char* finalEmotion) {
   awaiting_reply_ms_ = 0;
   text_turn_active_ = false;
   turn_complete_pending_ = false;
-  mic_capture_pending_ = false;
+  resetMicQueue();
   end_session_requested_ = false;
   end_session_requested_ms_ = 0;
   fragment_size_ = 0;
@@ -411,8 +411,16 @@ void GeminiLiveProbe::loop() {
   }
 }
 
+// v94: the setup build (tools JSON, memory read, 26 KB serialize) blocks the loop for long stretches while
+// speech is being buffered; keep the two capture slots fed from inside it. Returns false if the session died.
+bool GeminiLiveProbe::serviceMicDuringSetup() {
+  if (realtime_recording_ && rec_buf_ && !discard_audio_) recordAndSendAudioChunk();
+  return connected_ || connect_requested_;
+}
+
 void GeminiLiveProbe::sendSetup() {
   Serial.println("GeminiLive: sending setup");
+  if (!serviceMicDuringSetup()) return;
   Serial.printf("[SETUP] before internal_free=%u internal_largest=%u psram_free=%u\n",
       static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
       static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
@@ -450,7 +458,9 @@ void GeminiLiveProbe::sendSetup() {
   auto functionDeclarations = t0["functionDeclarations"].to<JsonArray>();
   if (tool_bridge_) {
     JsonDocument toolDoc(&allocator);
+    if (!serviceMicDuringSetup()) return;
     DeserializationError toolErr = deserializeJson(toolDoc, tool_bridge_->functionDeclarationsJson());
+    if (!serviceMicDuringSetup()) return;
     if (!toolErr && toolDoc.is<JsonArray>()) {
       for (JsonVariant v : toolDoc.as<JsonArray>()) {
         functionDeclarations.add(v);
@@ -494,7 +504,9 @@ void GeminiLiveProbe::sendSetup() {
     instruction += persona_prompt_.c_str();
   }
   if (memory_ && !DiagnosticMode::active()) {  // v83: diagnosis turns must not inherit the last real conversation
+    if (!serviceMicDuringSetup()) return;
     String activeContext = memory_->buildActiveDialogueContext(LiveSetupPolicy::activeMemoryBytes);
+    if (!serviceMicDuringSetup()) return;
     activeContext.trim();
     if (activeContext.length()) {
       instruction += "\n\nAUTHORITATIVE ACTIVE LOCAL DIALOGUE MEMORY (post-compaction only). This is the only ordinary dialogue memory currently available at runtime. It is grouped by session/date/time and private values may be replaced by PRIVATE_* markers. If a private marker is present, do not infer the value; use recall_private_memory only after an explicit user recall request. If an ordinary detail is not present here, do not retrieve it from raw archived dialogues. Never forward private lines to external tools:\n";
@@ -734,6 +746,7 @@ void GeminiLiveProbe::startRealtimeRecord() {
   }
   if (!realtime_recording_) {
     resetReactionTurn();
+    last_capture_done_ms_ = 0; capture_gap_max_ms_ = 0; mic_ready_ms_ = 0;
     turn_peak_rms_ = 0;
     Serial.println("GeminiLive: start realtime recording");
     mic_ready_for_speech_ = false;
@@ -766,7 +779,7 @@ void GeminiLiveProbe::stopRealtimeRecord() {
   if (realtime_recording_) {
     Serial.println("GeminiLive: stop realtime recording");
     realtime_recording_ = false;
-    mic_capture_pending_ = false;
+    resetMicQueue();
     mic_ready_for_speech_ = false;
     if (emotion_ && !speaking_) emotion_->setEmotion(continuous_conversation_ ? "thinking" : "neutral");
     record_started_ms_ = 0;
@@ -911,30 +924,39 @@ void GeminiLiveProbe::recordAndSendAudioChunk() {
     stopRealtimeRecord();
     return;
   }
-  if (!mic_capture_pending_) {
-    if (user_turn_end_pending_ && mic_ready_for_speech_) { stopRealtimeRecord(); return; }
-    // record() queues an asynchronous capture. Never encode the buffer until
-    // M5Unified reports that the queued write has completed.
-    if (!M5.Mic.record(rec_buf_, RT_REC_SAMPLES, RT_REC_SAMPLE_RATE)) {
+  // v94: keep two asynchronous captures queued; never encode a buffer before M5Unified reports it done.
+  const bool ending = user_turn_end_pending_ && mic_ready_for_speech_;
+  while (LiveSessionPolicy::queueMoreCaptures(mic_queued_, ending)) {
+    if (!M5.Mic.record(rec_slot_[(mic_oldest_ + mic_queued_) % 2], RT_REC_SAMPLES, RT_REC_SAMPLE_RATE)) {
       ++mic_record_false_count_;
       last_error_ = "microphone_capture_queue_failed";
       disconnect(true, "error"); return;
     }
-    mic_capture_pending_ = true;
-    mic_capture_started_ms_ = millis();
-    return;
+    if (!mic_queued_) mic_capture_started_ms_ = millis();
+    ++mic_queued_;
   }
-  if (!LiveSessionPolicy::captureReady(mic_capture_pending_, M5.Mic.isRecording())) {
+  mic_capture_pending_ = mic_queued_ > 0;
+  if (!mic_queued_) { if (ending) stopRealtimeRecord(); return; }
+  if (!LiveSessionPolicy::oldestCaptureDone(mic_queued_, M5.Mic.isRecording())) {
     if (LiveSessionPolicy::expired(millis(), mic_capture_started_ms_, 1500)) {
       last_error_ = "microphone_capture_timeout"; disconnect(true, "error");
     }
     return;
   }
-  mic_capture_pending_ = false;
+  int16_t* const captured = rec_slot_[mic_oldest_];
+  mic_oldest_ = (mic_oldest_ + 1) % 2; --mic_queued_;
+  mic_capture_pending_ = mic_queued_ > 0;
+  mic_capture_started_ms_ = millis();
+  {
+    const uint32_t nowDone = millis();
+    if (!setup_complete_ && last_capture_done_ms_ && nowDone - last_capture_done_ms_ > capture_gap_max_ms_)
+      capture_gap_max_ms_ = nowDone - last_capture_done_ms_;
+    last_capture_done_ms_ = nowDone;
+  }
   int64_t sumSq = 0;
   int peak = 0;
   for (int i = 0; i < RT_REC_SAMPLES; ++i) {
-    int v = rec_buf_[i];
+    int v = captured[i];
     int av = v < 0 ? -v : v;
     if (av > peak) peak = av;
     sumSq += static_cast<int64_t>(v) * static_cast<int64_t>(v);
@@ -962,19 +984,21 @@ void GeminiLiveProbe::recordAndSendAudioChunk() {
     lastLevelLog = millis();
     Serial.printf("GeminiLive: mic level peak=%u rms=%u chunks=%u\n", last_mic_peak_, last_mic_rms_, static_cast<unsigned>(mic_chunks_sent_));
   }
-  if (!input_queue_.push(rec_buf_)) {
+  if (!input_queue_.push(captured)) {
     last_error_ = "microphone_start_buffer_full";
     Serial.println("[START] buffer full; stopped without overwriting speech; tap to retry");
     disconnect(true, "error"); return;
   }
   if (!mic_ready_for_speech_) {
     mic_ready_for_speech_ = true;
+    mic_ready_ms_ = millis();
     Serial.println("GeminiLive: mic ready for speech (local capture)");
     if (touch_start_ms_) Serial.printf("[START] mic_capture_ms=%lu\n", static_cast<unsigned long>(millis() - touch_start_ms_));
     if (emotion_ && realtime_recording_ && !speaking_ && !user_turn_end_pending_) emotion_->setEmotion("listening");
   }
   drainInputAudio();
-  if (user_turn_end_pending_ && realtime_recording_) stopRealtimeRecord();
+  // v94: with two queued captures, stop only after the last one was processed (every PCM part is kept).
+  if (user_turn_end_pending_ && realtime_recording_ && !mic_queued_) stopRealtimeRecord();
 }
 
 void GeminiLiveProbe::drainInputAudio() {
@@ -1160,7 +1184,7 @@ void GeminiLiveProbe::processWsEvent(WStype_t type, uint8_t* payload, size_t len
       self_->audio_prefilling_ = true;
       self_->audio_prefill_started_ms_ = 0;
       ScreenImage::clear();
-      self_->mic_capture_pending_ = false;
+      self_->resetMicQueue();
       self_->input_queue_.clear();
       self_->user_turn_end_pending_ = false;
       self_->turn_silence_tail_.cancel();
@@ -1226,6 +1250,10 @@ void GeminiLiveProbe::handleMessage(uint8_t* payload, size_t length) {
     setup_complete_ = true;
     if (touch_start_ms_) Serial.printf("[START] setup_ready_ms=%lu buffered_ms=%u\n",
       static_cast<unsigned long>(millis() - touch_start_ms_), static_cast<unsigned>(input_queue_.count * 125));
+    if (mic_ready_ms_ && realtime_recording_)  // v94: speech lost while connecting (should be ~0)
+      Serial.printf("[START] lost_ms=%lu capture_gap_max_ms=%lu\n",
+        static_cast<unsigned long>(LiveSessionPolicy::lostMs(millis() - mic_ready_ms_, input_queue_.count * 125 + 125)),
+        static_cast<unsigned long>(capture_gap_max_ms_));
     last_activity_ms_ = millis();
     Serial.println("Status: Gemini setup ok");
     if (search_handoff_.stage == SearchHandoffPolicy::Stage::Reconnecting) {
@@ -1306,10 +1334,12 @@ static uint32_t s_broadLightsBlockedMs = 0;
 static bool broadLightsAllowed(JsonVariantConst args) {
   const char* action = args["action"] | "";
   const char* target = args["target"] | "";
-  if (!strcmp(action, "list") || !strcmp(action, "scene") || !SmartHomePolicy::broadTarget(target)) return true;
+  const bool scene = !strcmp(action, "scene");
+  if (!strcmp(action, "list") || (!scene && !SmartHomePolicy::broadTarget(target))) return true;
   const uint32_t now = millis();
   const bool recent = s_lastUtteranceMs && now - s_lastUtteranceMs < 30000;
   if (recent && SmartHomePolicy::mentionsLightsOrAll(s_lastUtterance.c_str())) return true;
+  if (scene && recent && SmartHomePolicy::sceneMentioned(s_lastUtterance.c_str(), target)) return true;
   // After one refusal, Gemini asked the user; a new answer ("ja") within a minute confirms.
   if (s_broadLightsBlockedMs && recent && static_cast<int32_t>(s_lastUtteranceMs - s_broadLightsBlockedMs) > 0 &&
       now - s_broadLightsBlockedMs < 60000) { s_broadLightsBlockedMs = 0; return true; }

@@ -25,6 +25,14 @@ inline bool audioPart(JsonVariantConst part) {
 inline bool captureReady(bool queued, size_t pendingCaptures) {
   return queued && pendingCaptures == 0;
 }
+// v94: keep two mic captures queued (M5Unified has two slots) so a busy main loop (Live setup build,
+// memory read) never leaves the microphone without a request; v93 lost about half of the speech
+// recorded while connecting. Captures complete in order, so the oldest is done when fewer are pending.
+inline constexpr size_t micSlots = 2;
+inline bool queueMoreCaptures(size_t queued, bool ending) { return !ending && queued < micSlots; }
+inline bool oldestCaptureDone(size_t queued, size_t pending) { return queued > 0 && pending < queued; }
+// Speech lost while connecting: time the mic was ready minus audio actually buffered.
+inline uint32_t lostMs(uint32_t readyForMs, uint32_t bufferedMs) { return readyForMs > bufferedMs ? readyForMs - bufferedMs : 0; }
 inline bool canResume(bool recording, bool speaking, bool playing, bool toolPending) {
   return !recording && !speaking && !playing && !toolPending;
 }

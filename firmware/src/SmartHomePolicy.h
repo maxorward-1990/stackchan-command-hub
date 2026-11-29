@@ -87,6 +87,17 @@ inline bool mentionsLightsOrAll(const std::string& userWords) {
   return false;
 }
 
+// v94: an owner scene only runs when the user's latest words name it (or lights); "dans ma ville" ran "Hallamporna på".
+inline bool sceneMentioned(const std::string& userWords, const std::string& scene) {
+  const auto u = tokens(userWords);
+  for (const auto& s : tokens(scene)) {
+    if (s.size() < 4 || fillerWord(s)) continue;
+    const size_t n = s.size() < 5 ? s.size() : 5;
+    for (const auto& w : u) if (w.size() >= n && w.compare(0, n, s, 0, n) == 0) return true;
+  }
+  return false;
+}
+
 // v90: one Tuya job has a total time budget, so the Live session is never left waiting ~20 s
 // (v88 log: connect timeout 8 s + read timeout + retry = 21 s, and Gemini closed the session).
 inline constexpr uint32_t jobBudgetMs = 10000;
