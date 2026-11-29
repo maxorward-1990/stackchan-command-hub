@@ -48,6 +48,7 @@ int main() {
   assert(controller.queueGestureAfterTool("center_head"));
   assert(controller.currentGesture() == "little_dance" && controller.hasFollowUp());
   for (int i = 0; i < 6; ++i) { testMillis += 400; controller.loop(); }
+  testMillis += 500; controller.loop();  // steps have different holds: let the last one finish
   assert(M5StackChan.Motion.moves.size() == before + 5);  // the remaining dance steps all ran
   assert(controller.currentGesture() == "center_head" && !controller.hasFollowUp());
   controller.loop(); testMillis += 2000; controller.loop();
