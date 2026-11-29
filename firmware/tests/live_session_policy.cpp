@@ -35,5 +35,9 @@ int main() {
   assert(!LiveSessionPolicy::oldestCaptureDone(0, 0) && !LiveSessionPolicy::oldestCaptureDone(2, 2));
   assert(LiveSessionPolicy::oldestCaptureDone(2, 1) && LiveSessionPolicy::oldestCaptureDone(1, 0));
   assert(LiveSessionPolicy::lostMs(1800, 750) == 1050 && LiveSessionPolicy::lostMs(500, 750) == 0);
+  // v95 large captures while connecting cover a ~1 s main-loop stall with two queued slots.
+  static_assert(LiveSessionPolicy::largeCaptureSamples % LiveSessionPolicy::smallCaptureSamples == 0);
+  assert(LiveSessionPolicy::captureSamples(true) == 16000 && LiveSessionPolicy::captureSamples(false) == 2000);
+  assert(LiveSessionPolicy::captureTimeoutMs(2000) == 1625 && LiveSessionPolicy::captureTimeoutMs(16000) == 2500);
   return 0;
 }

@@ -192,8 +192,11 @@ class GeminiLiveProbe {
   uint32_t mic_record_false_count_ = 0;
   bool mic_capture_pending_ = false;
   int16_t* rec_slot_[2] = {nullptr, nullptr};  // v94: two queued captures (rec_buf_ = slot 0)
+  uint16_t rec_slot_len_[2] = {0, 0};          // v95: samples requested per slot (1 s while connecting)
   uint8_t mic_queued_ = 0, mic_oldest_ = 0;
   uint32_t mic_ready_ms_ = 0, last_capture_done_ms_ = 0, capture_gap_max_ms_ = 0;
+  uint32_t captured_ms_ = 0, last_mic_call_ms_ = 0, first_capture_ms_ = 0;
+  bool large_captures_used_ = false;
   void resetMicQueue() { mic_queued_ = 0; mic_oldest_ = 0; mic_capture_pending_ = false; }
   bool serviceMicDuringSetup();
   bool turn_complete_pending_ = false;

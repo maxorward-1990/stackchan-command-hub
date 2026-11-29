@@ -92,11 +92,12 @@ bool GeminiLiveProbe::begin(const char* api_key) {
       memset(audio_buf_[i], 0, AUDIO_BUFFER_BYTES);
     }
   }
-  if (!rec_buf_) {  // v94: two 4 KB capture slots in one PSRAM block
-    rec_buf_ = static_cast<int16_t*>(ps_malloc(2 * RT_REC_SAMPLES * sizeof(int16_t)));
+  if (!rec_buf_) {  // v95: two 32 KB capture slots (1 s each) in one PSRAM block; never internal RAM
+    constexpr size_t slot = LiveSessionPolicy::largeCaptureSamples;
+    rec_buf_ = static_cast<int16_t*>(heap_caps_malloc(2 * slot * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     if (!rec_buf_) return false;
-    memset(rec_buf_, 0, 2 * RT_REC_SAMPLES * sizeof(int16_t));
-    rec_slot_[0] = rec_buf_; rec_slot_[1] = rec_buf_ + RT_REC_SAMPLES;
+    memset(rec_buf_, 0, 2 * slot * sizeof(int16_t));
+    rec_slot_[0] = rec_buf_; rec_slot_[1] = rec_buf_ + slot;
   }
 
   configured_ = (api_key_ && api_key_[0]);
@@ -747,6 +748,7 @@ void GeminiLiveProbe::startRealtimeRecord() {
   if (!realtime_recording_) {
     resetReactionTurn();
     last_capture_done_ms_ = 0; capture_gap_max_ms_ = 0; mic_ready_ms_ = 0;
+    captured_ms_ = 0; last_mic_call_ms_ = 0; large_captures_used_ = false; first_capture_ms_ = 0;
     turn_peak_rms_ = 0;
     Serial.println("GeminiLive: start realtime recording");
     mic_ready_for_speech_ = false;
@@ -926,33 +928,49 @@ void GeminiLiveProbe::recordAndSendAudioChunk() {
   }
   // v94: keep two asynchronous captures queued; never encode a buffer before M5Unified reports it done.
   const bool ending = user_turn_end_pending_ && mic_ready_for_speech_;
+  {
+    const uint32_t nowCall = millis();  // v95: longest main-loop gap while connecting (diagnostic)
+    if (!isReady() && last_mic_call_ms_ && nowCall - last_mic_call_ms_ > capture_gap_max_ms_) capture_gap_max_ms_ = nowCall - last_mic_call_ms_;
+    last_mic_call_ms_ = nowCall;
+  }
   while (LiveSessionPolicy::queueMoreCaptures(mic_queued_, ending)) {
-    if (!M5.Mic.record(rec_slot_[(mic_oldest_ + mic_queued_) % 2], RT_REC_SAMPLES, RT_REC_SAMPLE_RATE)) {
+    const bool connecting = !isReady();
+    const uint8_t slotIndex = (mic_oldest_ + mic_queued_) % 2;
+    const size_t samples = LiveSessionPolicy::captureSamples(connecting);
+    if (!connecting && large_captures_used_ && mic_queued_ == 0) {
+      // Last 1 s capture done: everything since the mic was ready is now in the queue or sent.
+      large_captures_used_ = false;
+      Serial.printf("[START] lost_ms=%lu loop_gap_max_ms=%lu (1 s captures while connecting)\n",
+        static_cast<unsigned long>(LiveSessionPolicy::lostMs(millis() - first_capture_ms_, captured_ms_)),
+        static_cast<unsigned long>(capture_gap_max_ms_));
+    }
+    if (!connecting && large_captures_used_) break;  // let in-flight 1 s captures finish before switching sizes
+    if (connecting) large_captures_used_ = true;
+    rec_slot_len_[slotIndex] = static_cast<uint16_t>(samples);
+    if (!M5.Mic.record(rec_slot_[slotIndex], samples, RT_REC_SAMPLE_RATE)) {
       ++mic_record_false_count_;
       last_error_ = "microphone_capture_queue_failed";
       disconnect(true, "error"); return;
     }
     if (!mic_queued_) mic_capture_started_ms_ = millis();
+    if (!first_capture_ms_) first_capture_ms_ = millis();
     ++mic_queued_;
   }
   mic_capture_pending_ = mic_queued_ > 0;
   if (!mic_queued_) { if (ending) stopRealtimeRecord(); return; }
   if (!LiveSessionPolicy::oldestCaptureDone(mic_queued_, M5.Mic.isRecording())) {
-    if (LiveSessionPolicy::expired(millis(), mic_capture_started_ms_, 1500)) {
+    if (LiveSessionPolicy::expired(millis(), mic_capture_started_ms_, LiveSessionPolicy::captureTimeoutMs(rec_slot_len_[mic_oldest_]))) {
       last_error_ = "microphone_capture_timeout"; disconnect(true, "error");
     }
     return;
   }
-  int16_t* const captured = rec_slot_[mic_oldest_];
+  int16_t* const capturedSlot = rec_slot_[mic_oldest_];
+  const size_t capturedSamples = rec_slot_len_[mic_oldest_] ? rec_slot_len_[mic_oldest_] : RT_REC_SAMPLES;
   mic_oldest_ = (mic_oldest_ + 1) % 2; --mic_queued_;
   mic_capture_pending_ = mic_queued_ > 0;
   mic_capture_started_ms_ = millis();
-  {
-    const uint32_t nowDone = millis();
-    if (!setup_complete_ && last_capture_done_ms_ && nowDone - last_capture_done_ms_ > capture_gap_max_ms_)
-      capture_gap_max_ms_ = nowDone - last_capture_done_ms_;
-    last_capture_done_ms_ = nowDone;
-  }
+  for (size_t off = 0; off + RT_REC_SAMPLES <= capturedSamples; off += RT_REC_SAMPLES) {
+  int16_t* const captured = capturedSlot + off;
   int64_t sumSq = 0;
   int peak = 0;
   for (int i = 0; i < RT_REC_SAMPLES; ++i) {
@@ -984,6 +1002,7 @@ void GeminiLiveProbe::recordAndSendAudioChunk() {
     lastLevelLog = millis();
     Serial.printf("GeminiLive: mic level peak=%u rms=%u chunks=%u\n", last_mic_peak_, last_mic_rms_, static_cast<unsigned>(mic_chunks_sent_));
   }
+  captured_ms_ += 125;
   if (!input_queue_.push(captured)) {
     last_error_ = "microphone_start_buffer_full";
     Serial.println("[START] buffer full; stopped without overwriting speech; tap to retry");
@@ -995,6 +1014,7 @@ void GeminiLiveProbe::recordAndSendAudioChunk() {
     Serial.println("GeminiLive: mic ready for speech (local capture)");
     if (touch_start_ms_) Serial.printf("[START] mic_capture_ms=%lu\n", static_cast<unsigned long>(millis() - touch_start_ms_));
     if (emotion_ && realtime_recording_ && !speaking_ && !user_turn_end_pending_) emotion_->setEmotion("listening");
+  }
   }
   drainInputAudio();
   // v94: with two queued captures, stop only after the last one was processed (every PCM part is kept).
@@ -1250,10 +1270,7 @@ void GeminiLiveProbe::handleMessage(uint8_t* payload, size_t length) {
     setup_complete_ = true;
     if (touch_start_ms_) Serial.printf("[START] setup_ready_ms=%lu buffered_ms=%u\n",
       static_cast<unsigned long>(millis() - touch_start_ms_), static_cast<unsigned>(input_queue_.count * 125));
-    if (mic_ready_ms_ && realtime_recording_)  // v94: speech lost while connecting (should be ~0)
-      Serial.printf("[START] lost_ms=%lu capture_gap_max_ms=%lu\n",
-        static_cast<unsigned long>(LiveSessionPolicy::lostMs(millis() - mic_ready_ms_, input_queue_.count * 125 + 125)),
-        static_cast<unsigned long>(capture_gap_max_ms_));
+    // v95: [START] lost_ms is logged once the last 1 s capture finishes (see recordAndSendAudioChunk).
     last_activity_ms_ = millis();
     Serial.println("Status: Gemini setup ok");
     if (search_handoff_.stage == SearchHandoffPolicy::Stage::Reconnecting) {

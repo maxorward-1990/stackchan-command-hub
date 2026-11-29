@@ -31,6 +31,12 @@ inline bool captureReady(bool queued, size_t pendingCaptures) {
 inline constexpr size_t micSlots = 2;
 inline bool queueMoreCaptures(size_t queued, bool ending) { return !ending && queued < micSlots; }
 inline bool oldestCaptureDone(size_t queued, size_t pending) { return queued > 0 && pending < queued; }
+// v95: while Live connects the main loop is blocked for up to ~1 s in one stretch (v94: capture_gap_max_ms
+// 880-970), longer than two 125 ms captures cover. Record 1 s captures until setup completes, then 125 ms.
+inline constexpr size_t smallCaptureSamples = 2000;   // 125 ms at 16 kHz (normal low-latency path)
+inline constexpr size_t largeCaptureSamples = 16000;  // 1 s while connecting; split into 2000-sample chunks
+inline size_t captureSamples(bool connecting) { return connecting ? largeCaptureSamples : smallCaptureSamples; }
+inline uint32_t captureTimeoutMs(size_t samples) { return static_cast<uint32_t>(samples / 16) + 1500; }
 // Speech lost while connecting: time the mic was ready minus audio actually buffered.
 inline uint32_t lostMs(uint32_t readyForMs, uint32_t bufferedMs) { return readyForMs > bufferedMs ? readyForMs - bufferedMs : 0; }
 inline bool canResume(bool recording, bool speaking, bool playing, bool toolPending) {
