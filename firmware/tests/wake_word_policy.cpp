@@ -22,5 +22,6 @@ int main() {
   // v97 near-miss log: once per 2 s, wrap-safe; the shadow threshold is the lowest WakeNet accepts.
   assert(nearMissLogDue(5000, 0) && !nearMissLogDue(6999, 5000) && nearMissLogDue(7000, 5000));
   assert(nearMissLogDue(1000, UINT32_MAX - 1000));
+  assert(shadowFits(35000) && shadowFits(30000) && !shadowFits(29999) && !shadowFits(28000));
   static_assert(kNearMissThresholdMilli < kDefaultThresholdMilli && kNearMissThresholdMilli >= 400);
 }

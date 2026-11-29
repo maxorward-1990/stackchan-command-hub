@@ -17,6 +17,10 @@ inline bool hasExternalMemory(size_t bytes) { return bytes > 0; }
 constexpr uint16_t kNearMissThresholdMilli = 400;
 constexpr uint32_t kNearMissGapMs = 2000;
 inline bool nearMissLogDue(uint32_t now, uint32_t lastLogMs) { return !lastLogMs || now - lastLogMs >= kNearMissGapMs; }
+// Each WakeNet instance takes ~17 KiB internal RAM (measured on the robot 2026-11-29). With 11 KiB left the
+// mic failed to start; only create the shadow if >= 30 KB internal RAM remains after the real model.
+constexpr size_t kShadowMinInternalFree = 30000;
+inline bool shadowFits(size_t internalFreeAfterModel) { return internalFreeAfterModel >= kShadowMinInternalFree; }
 
 struct Inputs {
   bool enabled = false;        // personality wake_word (default off)

@@ -78,7 +78,11 @@ bool load() {
       }
       if (bufs[kBufs - 1]) {
         appliedNearMiss = Personality::get().wakeNearMissLog;
-        if (appliedNearMiss) {
+        const size_t internalFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (appliedNearMiss && !WakeWordPolicy::shadowFits(internalFree)) {
+          Serial.printf("[WAKE] near-miss skipped internal_free=%u (needs %u for mic/TLS headroom)\n",
+                        static_cast<unsigned>(internalFree), static_cast<unsigned>(WakeWordPolicy::kShadowMinInternalFree));
+        } else if (appliedNearMiss) {
           shadow = wn->create(modelName, DET_MODE_95);
           const float t = WakeWordPolicy::kNearMissThresholdMilli / 1000.0f;
           if (shadow && wn->set_det_threshold(shadow, t, 1)) {

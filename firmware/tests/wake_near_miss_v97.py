@@ -12,6 +12,8 @@ def swap(old, new):
     global stub
     assert stub.count(old) == 1, old
     stub = stub.replace(old, new)
+swap("inline size_t heap_caps_get_free_size(int caps) { return (caps & MALLOC_CAP_SPIRAM) ? psramFree : 100000; }",
+     "inline size_t internalFree = 100000;\ninline size_t heap_caps_get_free_size(int caps) { return (caps & MALLOC_CAP_SPIRAM) ? psramFree : internalFree; }")
 swap("inline model_iface_data_t data;", "inline model_iface_data_t data, shadowData; inline int live = 0; inline bool shadowTrigger = false, shadowFails = false; inline float shadowThreshold = 0;")
 swap("if (resident) abort(); resident = true; return &data; }",
      "if (live == 2) abort(); if (resident) { if (shadowFails) return nullptr; ++live; return &shadowData; } resident = true; ++live; return &data; }")
@@ -63,6 +65,12 @@ int main() {
   WakeWord::stop();
   assert(live == 0 && allocations == 0);
   shadowFails = false;
+  // Too little internal RAM (warm Gemini session): shadow skipped, wake word still runs.
+  WakeWord::stop();
+  internalFree = 28000;
+  assert(!WakeWord::loop(true) && live == 1 && WakeWord::listening());
+  WakeWord::stop();
+  internalFree = 100000;
   // Switching it off reloads without the shadow.
   assert(!WakeWord::loop(true) && live == 2);
   Personality::settings.wakeNearMissLog = false;
