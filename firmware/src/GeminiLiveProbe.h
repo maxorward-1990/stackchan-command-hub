@@ -119,6 +119,8 @@ class GeminiLiveProbe {
   uint8_t* audio_buf_[AUDIO_RING_BUFFERS] = {nullptr};
   int16_t* rec_buf_ = nullptr;
   ConversationStartPolicy::Queue input_queue_;
+  uint32_t last_input_send_ms_ = 0;
+  bool backlog_logged_ = false;
   bool user_turn_end_pending_ = false;
   TalkTouchPolicy::SilenceTail turn_silence_tail_;
   bool warm_idle_ = false;

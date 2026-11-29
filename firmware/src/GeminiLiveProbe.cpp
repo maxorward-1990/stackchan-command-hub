@@ -979,8 +979,13 @@ void GeminiLiveProbe::recordAndSendAudioChunk() {
 
 void GeminiLiveProbe::drainInputAudio() {
   if (!isReady() || discard_audio_) return;
-  // Small bursts leave the main loop available for touch, captures and playback.
-  for (int i = 0; i < 2 && input_queue_.count; ++i) {
+  // v93: a backlog (speech buffered while connecting) drains at 2x real time instead of a burst.
+  if (input_queue_.count > 1 && !backlog_logged_) {
+    backlog_logged_ = true;
+    Serial.printf("[START] paced backlog_ms=%u\n", static_cast<unsigned>(input_queue_.count * ConversationStartPolicy::chunkMs));
+  }
+  if (input_queue_.count <= 1) backlog_logged_ = false;
+  for (int i = 0; i < 2 && ConversationStartPolicy::sendNow(input_queue_.count, millis(), last_input_send_ms_); ++i) {
     if (!ws_out_ || uxQueueSpacesAvailable(ws_out_) < 2) return;
     const int16_t* pcm = input_queue_.front();
     if (!pcm) return;
@@ -989,6 +994,7 @@ void GeminiLiveProbe::drainInputAudio() {
       last_error_ = "microphone_audio_send_failed"; disconnect(true, "error"); return;
     }
     input_queue_.pop(); ++mic_chunks_sent_;
+    last_input_send_ms_ = millis();
   }
 }
 
@@ -1356,15 +1362,6 @@ void GeminiLiveProbe::handleToolCalls(JsonArray functionCalls) {
       bool cosmetic = toolName == "set_emotion" || toolName == "get_robot_status";
       if (realtime_recording_ && !cosmetic) stopRealtimeRecord();
       if (toolName == "lookup_wikipedia" || toolName == "search_internet_images" || toolName == "show_internet_image") {
-        if (!broadLightsAllowed(fc["args"].as<JsonVariantConst>())) {
-          Serial.printf("[LJUS] blockerat: \"%s\" saknar lampor/alla i dina ord\n", (const char*)(fc["args"]["target"] | ""));
-          auto blocked = functionResponses.add<JsonObject>();
-          if (id && id[0]) blocked["id"] = id;
-          blocked["name"] = name; blocked["response"]["ok"] = false;
-          blocked["response"]["error"] = "user_did_not_ask_for_all_lights";
-          blocked["response"]["message"] = "Nothing changed. The user's latest words did not ask for lamps. Do not repeat earlier requests; ask one short question about what they want.";
-          continue;
-        }
         if (id && id[0] && pending_search_id_.isEmpty() && pending_internet_id_.isEmpty() &&
             !WebResearch::busy() && !SmartHome::busy() && InternetVisual::start(toolName, fc["args"].as<JsonVariantConst>())) {
           pending_internet_id_ = id; pending_internet_name_ = toolName;
@@ -1398,6 +1395,16 @@ void GeminiLiveProbe::handleToolCalls(JsonArray functionCalls) {
         continue;
       }
       if (toolName == "control_lights") {
+        // v93: the v90 whole-house guard sat in the Wikipedia branch and never ran for lamps.
+        if (!broadLightsAllowed(fc["args"].as<JsonVariantConst>())) {
+          Serial.printf("[LJUS] blockerat: \"%s\" saknar lampor/alla i dina ord\n", (const char*)(fc["args"]["target"] | ""));
+          auto blocked = functionResponses.add<JsonObject>();
+          if (id && id[0]) blocked["id"] = id;
+          blocked["name"] = name; blocked["response"]["ok"] = false;
+          blocked["response"]["error"] = "user_did_not_ask_for_all_lights";
+          blocked["response"]["message"] = "Nothing changed. The user's latest words did not ask for lamps. Do not repeat earlier requests; ask one short question about what they want.";
+          continue;
+        }
         if (DiagnosticMode::active()) {  // v79: a diagnosis must never switch real lights
           Serial.println("[DIAG] control_lights blocked (diagnostic mode)");
           auto blocked = functionResponses.add<JsonObject>();

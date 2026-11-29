@@ -185,7 +185,7 @@ export function RobotSettings() {
             <div className="grid gap-3 sm:grid-cols-2">
               {([
                 ["vad_start_sensitivity_high", "Reagerar snabbt när jag börjar prata"],
-                ["vad_end_sensitivity_low", "Väntar på helt tyst (av = bättre med bakgrundsljud)"],
+                ["vad_end_sensitivity_low", "Väntar på helt tyst (rekommenderas: på – som v84, klipper inte meningar vid korta pauser)"],
                 ["gemini_enabled", "Gemini på"],
               ] as const).map(([k, l]) => (
                 <div key={k} className="flex items-center justify-between gap-3 rounded-lg border p-3"><Label htmlFor={k} className="text-sm">{l}</Label>
