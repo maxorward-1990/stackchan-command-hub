@@ -22,12 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
-  { id: "v98", experimental: true, version: "custom-v98", file: "/firmware/v98-app.bin", md5: "4888705e6490e6c43468f7d8c73d189b", size: 3184656, kind: "app", date: "2026-11-29",
+  { id: "v98", experimental: true, version: "custom-v98", file: "/firmware/v98-app.bin", md5: "a53b5c800d4ec06dcfe28ce559e76d27", size: 3185088, kind: "app", date: "2026-11-29",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
       { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
     ],
-    notes: ["Pekskärm under tal: korta fantomtryck ignoreras, tryck tystar direkt, släpp = lyssna, håll 1 s = avsluta", "avbrottsloggen visar källa", "skuggmodellen för väckordet kräver ledigt internminne", "Byggd av GitHub från commit b219540", "v84 är fortfarande rekommenderad tills v98 testats på roboten"] },
+    notes: ["Byggd av GitHub från commit 0703a80", "v84 är fortfarande rekommenderad tills v98 testats på roboten"] },
   { id: "v97", experimental: true, version: "custom-v97", file: "/firmware/v97-app.bin", md5: "bbd17c62b2e6e68c06eae33d33c367cb", size: 3183648, kind: "app", date: "2026-11-29",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
