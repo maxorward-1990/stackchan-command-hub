@@ -38,4 +38,38 @@ int main() {
   assert(M5StackChan.Motion.moves.back().x == 0);
   assert(M5StackChan.Motion.moves.back().y == 120);
   testMillis += 700; controller.loop(); assert(!controller.active());
+
+  // v96: Gemini's motion is protected. An end/reaction motion waits in the follow-up slot
+  // and runs only after the dance has finished; it never cuts the dance short.
+  assert(controller.queueGesture("little_dance"));
+  controller.protectCurrent();
+  controller.loop();
+  const size_t before = M5StackChan.Motion.moves.size();
+  assert(controller.queueGestureAfterTool("center_head"));
+  assert(controller.currentGesture() == "little_dance" && controller.hasFollowUp());
+  for (int i = 0; i < 6; ++i) { testMillis += 400; controller.loop(); }
+  assert(M5StackChan.Motion.moves.size() == before + 5);  // the remaining dance steps all ran
+  assert(controller.currentGesture() == "center_head" && !controller.hasFollowUp());
+  controller.loop(); testMillis += 2000; controller.loop();
+  assert(!controller.active());
+  assert(controller.anchorX() == 0 && controller.anchorY() == 120);
+
+  // Without a protected motion the same call starts at once (nothing to wait for).
+  assert(controller.queueGesture("nod_yes"));
+  assert(controller.queueGestureAfterTool("center_head"));
+  assert(controller.currentGesture() == "center_head" && !controller.hasFollowUp());
+  controller.loop(); testMillis += 2000; controller.loop();
+
+  // An explicit stop drops a waiting follow-up as well.
+  assert(controller.queueGesture("little_dance"));
+  controller.protectCurrent();
+  assert(controller.queueGestureAfterTool("center_head") && controller.hasFollowUp());
+  controller.stop();
+  assert(!controller.active() && !controller.hasFollowUp());
+
+  // A new Gemini motion may replace the previous one (logged), and is protected in turn.
+  assert(controller.queueGesture("nod_yes"));
+  controller.protectCurrent();
+  assert(controller.queueGesture("shake_no"));
+  assert(controller.currentGesture() == "shake_no" && !controller.hasFollowUp());
 }

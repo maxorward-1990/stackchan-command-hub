@@ -466,6 +466,8 @@ GeminiToolBridge::LocalStatus GeminiToolBridge::handleLocal(
     bool queued = servoGestures_.queueGesture(String(gesture));
     response["ok"] = queued;
     if (queued) {
+      servoGestures_.protectCurrent();  // v96: reactions wait instead of replacing Gemini's motion
+      Serial.printf("[ROERELSE] startad %s (Gemini)\n", gesture);
       response["queued"] = gesture;
       response["active"] = servoGestures_.currentGesture();
       response["async"] = true;
@@ -511,6 +513,10 @@ GeminiToolBridge::LocalStatus GeminiToolBridge::handleLocal(
     }
     String motionName = String((const char*)(args["motion_name"] | "custom_motion"));
     bool queued = servoGestures_.queueSteps(motionName, steps, count);
+    if (queued) {
+      servoGestures_.protectCurrent();
+      Serial.printf("[ROERELSE] startad %s steg=%u (Gemini head_motion)\n", motionName.c_str(), static_cast<unsigned>(count));
+    }
     response["ok"] = queued;
     response["queued"] = motionName;
     response["async"] = true;
@@ -540,9 +546,10 @@ GeminiToolBridge::LocalStatus GeminiToolBridge::handleLocal(
     const char* reason = args["reason"] | "user_requested";
     // Sleep/rest semantics: explicitly return the physical head home and reset
     // the persistent look anchor only when the session is ending.
-    servoGestures_.queueGesture("center_head");
+    servoGestures_.queueGestureAfterTool("center_head");  // v96: never cut a requested motion short
     response["ok"] = true;
     response["ending"] = true;
+    response["head"] = "end_session centers the head itself; do not call center_head";
     response["reason"] = reason;
     response["message"] = "Conversation will end after the final response.";
     return LocalStatus::Handled;
@@ -614,7 +621,7 @@ bool GeminiToolBridge::settleLift() {
   if (!lifted_) return false;
   lifted_ = false;
   ServoGestureController::Step back{liftFromX_, liftFromY_, 400, 250, false};
-  servoGestures_.queueSteps("reaction_settle", &back, 1);
+  servoGestures_.queueStepsAfterTool("reaction_settle", &back, 1);  // v96: waits for Gemini's motion
   Serial.println("[REAKTION] head back from lift");
   return true;
 }

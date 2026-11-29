@@ -120,8 +120,19 @@ void ServoGestureController::loop() {
       anchorY_ = clampInt(pendingAnchorY_, kMinY, kMaxY);
       Serial.printf("ServoGesture: anchor x=%d y=%d\n", anchorX_, anchorY_);
     }
+    if (protected_) Serial.printf("[ROERELSE] klar %s efter %lu ms\n", current_.c_str(), static_cast<unsigned long>(now - startedAt_));
+    protected_ = false;
     updateAnchorOnComplete_ = false;
     current_ = "idle";
+    if (followCount_) {  // v96: the reaction/end motion that waited for Gemini's motion runs now
+      Step steps[kMaxSteps];
+      const uint8_t count = followCount_;
+      for (uint8_t i = 0; i < count; ++i) steps[i] = follow_[i];
+      const String name = followName_;
+      const bool anchor = followUpdateAnchor_;
+      followCount_ = 0;
+      start(name, steps, count, anchor);
+    }
     return;
   }
 
@@ -223,6 +234,20 @@ bool ServoGestureController::queueGesture(const String& name) {
   return false;
 }
 
+bool ServoGestureController::queueGestureAfterTool(const String& name) {
+  deferNext_ = active_ && protected_;
+  const bool ok = queueGesture(name);
+  deferNext_ = false;
+  return ok;
+}
+
+bool ServoGestureController::queueStepsAfterTool(const String& name, const Step* steps, uint8_t count) {
+  deferNext_ = active_ && protected_;
+  const bool ok = queueSteps(name, steps, count);
+  deferNext_ = false;
+  return ok;
+}
+
 bool ServoGestureController::queueSteps(const String& name, const Step* steps, uint8_t count) {
   if (!steps || count == 0) return false;
   // Parametric motions are interpreted relative to the current persistent look
@@ -233,6 +258,9 @@ bool ServoGestureController::queueSteps(const String& name, const Step* steps, u
 }
 
 void ServoGestureController::stop() {
+  if (active_ && protected_) Serial.printf("[ROERELSE] stoppad %s\n", current_.c_str());
+  protected_ = false;
+  followCount_ = 0;
   active_ = false;
   stepCount_ = 0;
   stepIndex_ = 0;
@@ -248,6 +276,15 @@ void ServoGestureController::returnToNeutral() {
 
 void ServoGestureController::start(const String& name, const Step* steps, uint8_t count, bool updateAnchorOnComplete) {
   if (count > kMaxSteps) count = kMaxSteps;
+  if (deferNext_) {
+    for (uint8_t i = 0; i < count; ++i) follow_[i] = steps[i];
+    followCount_ = count; followName_ = name; followUpdateAnchor_ = updateAnchorOnComplete;
+    Serial.printf("[ROERELSE] %s vantar tills %s ar klar\n", name.c_str(), current_.c_str());
+    return;
+  }
+  if (active_ && protected_) Serial.printf("[ROERELSE] %s avbrots av %s\n", current_.c_str(), name.c_str());
+  protected_ = false;
+  startedAt_ = millis();
   for (uint8_t i = 0; i < count; ++i) {
     steps_[i] = steps[i];
   }

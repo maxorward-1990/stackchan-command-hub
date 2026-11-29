@@ -72,7 +72,7 @@ class GeminiLiveProbe {
   uint32_t audioUnderruns() const { return audio_underruns_; }
   const String& lastError() const { return last_error_; }
   const String& lastTool() const { return last_tool_; }
-  bool toolPending() const { return search_handoff_.waiting() || pending_search_id_.length() || pending_internet_id_.length() || pending_motion_response_.length() || queued_tools_.size(); }
+  bool toolPending() const { return search_handoff_.waiting() || pending_search_id_.length() || pending_internet_id_.length() || motion_in_progress_ || queued_tools_.size(); }
   bool canInterrupt() const { return user_turn_end_pending_ || speaking_ || M5.Speaker.isPlaying(1) || audioFifoCount() || toolPending() || awaiting_reply_ms_; }
   void setContinuousConversation(bool enabled) { continuous_conversation_ = enabled; }
   bool requestConversationStart();
@@ -150,7 +150,8 @@ class GeminiLiveProbe {
   void react(uint8_t event);
   void resetReactionTurn();
   void serviceReactions();
-  String pending_motion_response_;
+  bool motion_in_progress_ = false;  // v96: Gemini already has its answer; mic/next tool wait for the motor
+  bool goodbye_reacted_ = false;     // v96: goodbye reaction ran when end_session was requested
   uint32_t motion_started_ms_ = 0, motion_settled_ms_ = 0;
   uint32_t audio_prefill_started_ms_ = 0;
   uint32_t audio_underruns_ = 0;

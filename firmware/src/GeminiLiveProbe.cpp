@@ -144,9 +144,9 @@ void GeminiLiveProbe::disconnect(bool intentional, const char* finalEmotion) {
   heap_caps_free(handoff_packet_); handoff_packet_ = nullptr; handoff_packet_size_ = 0;
   ScreenImage::clear();
   flushOutputTranscript();
-  if (pending_motion_response_.length() && tool_bridge_) tool_bridge_->stopMotion();
+  if (motion_in_progress_ && tool_bridge_) tool_bridge_->stopMotion();
   queued_tools_.clear();
-  pending_motion_response_ = "";
+  motion_in_progress_ = false;
   audio_prefilling_ = true;
   audio_prefill_started_ms_ = 0;
   if (last_error_.length()) Serial.printf("GeminiLive: disconnect reason=%s\n", last_error_.c_str());
@@ -155,7 +155,7 @@ void GeminiLiveProbe::disconnect(bool intentional, const char* finalEmotion) {
   text_turn_active_ = false;
   turn_complete_pending_ = false;
   resetMicQueue();
-  end_session_requested_ = false;
+  end_session_requested_ = false; goodbye_reacted_ = false;
   end_session_requested_ms_ = 0;
   fragment_size_ = 0;
   free(fragment_buffer_); fragment_buffer_ = nullptr;
@@ -304,7 +304,9 @@ void GeminiLiveProbe::loop() {
     return;
   }
   dispatchQueuedTool();
-  if (pending_motion_response_.length()) {
+  if (motion_in_progress_) {
+    // v96: Gemini got its answer when the motion started and may already speak; here we only
+    // wait for the motor before the next queued tool and before listening resumes.
     if (pollTouchInterrupt()) return;
     uint32_t now = millis();
     if (now - motion_started_ms_ >= PlaybackMotionPolicy::motionDeadlineMs) {
@@ -316,14 +318,10 @@ void GeminiLiveProbe::loop() {
     if (active) motion_settled_ms_ = 0;
     else if (!motion_settled_ms_) motion_settled_ms_ = now;
     if (motion_settled_ms_ && PlaybackMotionPolicy::motionFinished(active, now - motion_settled_ms_)) {
-      String response = pending_motion_response_;
-      pending_motion_response_ = "";
-      turn_complete_pending_ = false;
-      if (!wsSend(response)) { last_error_ = "motion_response_send_failed"; disconnect(true, "error"); return; }
-      Serial.println("[RESULTAT] motion completed=true; microphone remains paused until reply drains");
-      awaiting_reply_ms_ = now;
+      motion_in_progress_ = false;
+      Serial.printf("[RESULTAT] motion settled after %lu ms; next tool/listening may continue\n",
+                    static_cast<unsigned long>(now - motion_started_ms_));
     }
-    return;
   }
   pumpAudio();
   if (turn_complete_pending_ && !toolPending()) {
@@ -400,7 +398,7 @@ void GeminiLiveProbe::loop() {
   if (end_session_requested_ && end_session_requested_ms_ &&
       millis() - end_session_requested_ms_ > END_SESSION_GRACE_MS) {
     Serial.println("GeminiLive: end_session grace elapsed; forcing sleep disconnect");
-    end_session_requested_ = false;
+    end_session_requested_ = false; goodbye_reacted_ = false;
     speaking_ = false;
     uint32_t drainWait = 0;
     while (M5.Speaker.isPlaying() && drainWait < 3000) { delay(1); ++drainWait; }
@@ -475,11 +473,11 @@ void GeminiLiveProbe::sendSetup() {
   instruction +=
       "You are StackChan, a compact embodied desktop robot. Use the language the user speaks unless asked otherwise. "
       "Your head has a persistent look anchor: after a deliberate look/turn, normal nods, tilts, and speaking micro-motions are relative to that anchor. "
-      "Do not return to center after every answer. Use center_head only when the user asks you to rest/center/go home, says goodbye, or ends the session. "
+      "Do not return to center after every answer. Use center_head only when the user asks you to rest/center/go home; end_session centers the head itself. "
       "Do not add automatic head motions to ordinary replies. On an explicit nod, turn, look up/down or dance request, use declared servo_gesture/head_motion tools. "
       "A motor direction request is not a camera request: never take a photo unless the user asks to see/inspect the scene. "
-      "For a little dance use little_dance. For nod then look up use nod_yes followed by look_up. Firmware pauses listening, executes in order and reports completed=true only after motion settles. "
-      "Stay silent until movement completes. After replying, firmware resumes listening automatically. Never claim a disabled or failed action happened. "
+      "For a little dance use little_dance. For nod then look up use nod_yes followed by look_up. Firmware executes motions in order; a motion tool answers started=true as soon as the head begins moving. "
+      "Speak while it moves; listening resumes automatically after motion and speech. Only say you moved when a motion tool returned ok=true in this turn. Never claim a disabled or failed action happened. "
       "Camera images have corrected real-world left/right orientation. When the user asks what you see or asks you to look with the camera, call look_with_camera once. "
       "Do not speak while the camera tool is running; wait for the image turn/result, then describe what you see in the user's language. "
       "Visual search policy: if the user asks you to find, search for, look for, or locate any visible target, do a simple horizontal scan. "
@@ -648,7 +646,9 @@ void GeminiLiveProbe::streamAudioDeltaBase64(const String& b64) {
     if (!speaking_) {
       Serial.println("GeminiLive: input audio committed");
       speaking_ = true;
-      if (emotion_) emotion_->setEmotion("speaking");
+      const uint8_t byeFace = goodbye_reacted_ ? Reactions::get().r[ReactionPolicy::Goodbye].emotion : 0;
+      if (emotion_ && byeFace) { emotion_->setTalkOverlay(true); emotion_->setEmotion(ReactionPolicy::kEmotions[byeFace]); }  // v96: say goodbye with the goodbye face
+      else if (emotion_) emotion_->setEmotion("speaking");
       react(ReactionPolicy::Heard);
       stopRealtimeRecord();
       safeMicEnd();
@@ -701,7 +701,7 @@ size_t GeminiLiveProbe::queuedAudioSamples() const {
 
 void GeminiLiveProbe::pumpAudio() {
   PerfMonitor::Scope timing(PerfMonitor::Audio);
-  if (pending_motion_response_.length() || queued_tools_.size()) return;
+  if (queued_tools_.size()) return;  // v96: speech may play while a motion runs
   size_t slots = M5.Speaker.isPlaying(1);
   if (slots != last_speaker_slots_) {
     last_speaker_slots_ = slots;
@@ -916,6 +916,7 @@ void GeminiLiveProbe::requestSessionEnd(const String& reason) {
   continuous_conversation_ = false;
   if (realtime_recording_) stopRealtimeRecord();
   last_activity_ms_ = millis();
+  react(ReactionPolicy::Goodbye);  // v96: before the farewell line, not after the session ended
 }
 
 void GeminiLiveProbe::recordAndSendAudioChunk() {
@@ -1198,9 +1199,9 @@ void GeminiLiveProbe::processWsEvent(WStype_t type, uint8_t* payload, size_t len
       safeMicEnd(); M5.Speaker.stop(1);
       self_->flushOutputTranscript();
       self_->audio_fifo_head_ = self_->audio_fifo_tail_ = 0;
-      if (self_->pending_motion_response_.length() && self_->tool_bridge_) self_->tool_bridge_->stopMotion();
+      if (self_->motion_in_progress_ && self_->tool_bridge_) self_->tool_bridge_->stopMotion();
       self_->queued_tools_.clear();
-      self_->pending_motion_response_ = "";
+      self_->motion_in_progress_ = false;
       self_->audio_prefilling_ = true;
       self_->audio_prefill_started_ms_ = 0;
       ScreenImage::clear();
@@ -1213,7 +1214,7 @@ void GeminiLiveProbe::processWsEvent(WStype_t type, uint8_t* payload, size_t len
       self_->pending_tool_started_ms_ = 0;
       self_->awaiting_reply_ms_ = 0;
       self_->text_turn_active_ = false;
-      self_->end_session_requested_ = false;
+      self_->end_session_requested_ = false; self_->goodbye_reacted_ = false;
       free(self_->fragment_buffer_); self_->fragment_buffer_ = nullptr; self_->fragment_size_ = 0;
       if (!self_->intentional_disconnect_) self_->last_error_ = "gemini_connection_closed";
       self_->pending_internet_id_ = "";
@@ -1365,7 +1366,7 @@ static bool broadLightsAllowed(JsonVariantConst args) {
 }
 
 void GeminiLiveProbe::dispatchQueuedTool() {
-  if (!queued_tools_.size() || pending_motion_response_.length() ||
+  if (!queued_tools_.size() || motion_in_progress_ ||
       pending_search_id_.length() || pending_internet_id_.length() || !isReady()) return;
   // Copy then remove before executing: callbacks can clear the original queue.
   JsonDocument one;
@@ -1496,14 +1497,17 @@ void GeminiLiveProbe::handleToolCalls(JsonArray functionCalls) {
       JsonDocument resultDoc;
       if (resultOk && PlaybackMotionPolicy::motionTool(name)) {
         deserializeJson(resultDoc, result);
-        resultDoc["completed"] = true;
-        resultDoc["async"] = false;
+        // v96: answer at once so speech and motion overlap; listening and the next queued
+        // tool still wait for the settled motor (motion_in_progress_).
+        resultDoc["started"] = true;
+        resultDoc["completed"] = false;
+        resultDoc["async"] = true;
+        resultDoc["note"] = "The head is moving now. You may speak while it moves; do not call it again.";
         fr["response"].set(resultDoc.as<JsonVariantConst>());
-        serializeJson(responseDoc, pending_motion_response_);
+        motion_in_progress_ = true;
         motion_started_ms_ = millis(); motion_settled_ms_ = 0;
-        awaiting_reply_ms_ = 0;
-        Serial.println("GeminiLive: motion started; listening paused");
-        return; // reply only after settled physical motion, then execute next queued tool
+        Serial.println("GeminiLive: motion started; answered Gemini, listening paused until settled");
+        continue;
       }
       if (deserializeJson(resultDoc, result) == DeserializationError::Ok) {
         fr["response"].set(resultDoc.as<JsonVariantConst>());
@@ -1576,9 +1580,15 @@ void GeminiLiveProbe::react(uint8_t event) {
     reaction_queue_.dropLift();
     if (tool_bridge_ && tool_bridge_->settleLift()) reaction_moving_ = true;
   }
+  // v96: the goodbye reaction runs when end_session is requested, before the farewell line;
+  // finishTurn() only reacts after the session if that did not happen.
+  const bool earlyGoodbye = event == Goodbye && end_session_requested_ && isReady();
+  if (earlyGoodbye) { if (goodbye_reacted_) return; goodbye_reacted_ = true; }
   const Reaction& r = Reactions::get().r[event];
   Serial.printf("[REAKTION] %s face=%s gesture=%s\n", kEventKeys[event], kEmotions[r.emotion], kGestures[r.gesture]);
-  if (emotion_ && (event == Goodbye || event == Error) && (r.emotion || r.gesture)) {
+  if (emotion_ && earlyGoodbye) {
+    if (r.emotion) { emotion_->setTalkOverlay(speaking_); emotion_->setEmotion(kEmotions[r.emotion]); }
+  } else if (emotion_ && (event == Goodbye || event == Error) && (r.emotion || r.gesture)) {
     // The session's end face (sleep/error) is already set; show the reaction first and restore it afterwards.
     strlcpy(reaction_restore_, emotion_->currentEmotion().c_str(), sizeof(reaction_restore_));
     reaction_face_ms_ = millis();
@@ -1653,9 +1663,10 @@ void GeminiLiveProbe::finishTurn() {
   if (emotion_) emotion_->setTalkOverlay(false);
   if (reacting && tool_bridge_ && tool_bridge_->settleLift()) reaction_moving_ = true;
   if (end_session_requested_) {
+    const bool waved = goodbye_reacted_;  // v96: already shown when end_session was requested
     disconnect(true, "sleep");
     // After the farewell drained: the goodbye face/nod runs first, the sleep face returns when it is done.
-    if (reacting) react(ReactionPolicy::Goodbye);
+    if (reacting && !waved) react(ReactionPolicy::Goodbye);
     return;
   }
   resume_conversation_after_text_ = false;

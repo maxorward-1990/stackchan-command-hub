@@ -23,6 +23,13 @@ class ServoGestureController {
   void stop();
   void returnToNeutral(); // cancel any remaining pose/motion, then absolute home
 
+  // v96: a motion Gemini asked for is "protected": reaction/end-of-session motions
+  // queued with *AfterTool wait in one follow-up slot instead of silently replacing it.
+  void protectCurrent() { protected_ = active_; }
+  bool queueGestureAfterTool(const String& name);
+  bool queueStepsAfterTool(const String& name, const Step* steps, uint8_t count);
+  bool hasFollowUp() const { return followCount_ > 0; }
+
   const String& currentGesture() const { return current_; }
   bool active() const { return active_; }
   int anchorX() const { return anchorX_; }
@@ -51,6 +58,13 @@ class ServoGestureController {
   bool updateAnchorOnComplete_ = false;
   int pendingAnchorX_ = kNeutralX;
   int pendingAnchorY_ = kNeutralY;
+  bool protected_ = false;
+  bool deferNext_ = false;
+  uint32_t startedAt_ = 0;
+  Step follow_[kMaxSteps]{};
+  uint8_t followCount_ = 0;
+  String followName_;
+  bool followUpdateAnchor_ = false;
 
   void start(const String& name, const Step* steps, uint8_t count, bool updateAnchorOnComplete = false);
   void issueStep(const Step& step);
