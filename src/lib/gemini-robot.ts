@@ -130,6 +130,7 @@ export interface Personality {
   proximity_control?: boolean; proximity_threshold?: number;
   proximity_threshold_min?: number;
   wake_min_peak?: number; wake_threshold_milli?: number;
+  start_backlog_speed?: number; search_parallel_connect?: boolean; wake_near_miss_log?: boolean;
   led: Record<PersonalityState, LedSetting>; eye: Record<PersonalityState, string>;
 }
 export interface TodoItem { id: number; text: string; done: boolean }

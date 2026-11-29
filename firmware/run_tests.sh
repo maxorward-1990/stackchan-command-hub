@@ -44,6 +44,7 @@ py_test fw $F tests/desk_app_runtime.py "$AJ"
 py_test fw $F tests/focus_app_runtime.py "$AJ"
 py_test fw $F tests/wake_dma_v76.py $F
 py_test fw $F tests/wake_threshold_v72.py $F
+py_test fw $F tests/wake_near_miss_v97.py
 py_test fw $F tests/personality_threshold_v72.py $F
 py_test fw $F tests/search_handoff_wiring.py
 py_test fw $F tests/live_setup_memory.py

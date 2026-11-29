@@ -121,6 +121,8 @@ class GeminiLiveProbe {
   ConversationStartPolicy::Queue input_queue_;
   uint32_t last_input_send_ms_ = 0;
   bool backlog_logged_ = false;
+  uint32_t backlog_started_ms_ = 0;
+  bool parallel_live_ = false;  // v97: Live reconnect started while the web search runs
   bool user_turn_end_pending_ = false;
   TalkTouchPolicy::SilenceTail turn_silence_tail_;
   bool warm_idle_ = false;

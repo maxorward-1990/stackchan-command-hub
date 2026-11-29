@@ -36,10 +36,16 @@ String apply(JsonVariantConst in, Settings& s) {
   if (!flag("sleep_face", s.sleepFace) || !flag("subtitles", s.subtitles) || !flag("listen_cue", s.listenCue) ||
       !flag("touch_menu", s.touchMenu) || !flag("nod_on_start", s.nodOnStart) ||
       !flag("status_text", s.statusText) || !flag("listening_waves", s.listeningWaves) ||
-      !flag("eyebrows", s.eyebrows) || !flag("cheeks", s.cheeks) || !flag("wake_word", s.wakeWord)) return "invalid_flag";
+      !flag("eyebrows", s.eyebrows) || !flag("cheeks", s.cheeks) || !flag("wake_word", s.wakeWord) ||
+      !flag("search_parallel_connect", s.searchParallelConnect) ||
+      !flag("wake_near_miss_log", s.wakeNearMissLog)) return "invalid_flag";
   if (!in["wake_threshold_milli"].isNull()) {
     if (!in["wake_threshold_milli"].is<long>() || !WakeWordPolicy::validThresholdMilli(in["wake_threshold_milli"].as<long>())) return "invalid_wake_threshold";
     s.wakeThresholdMilli = in["wake_threshold_milli"].as<long>();
+  }
+  if (!in["start_backlog_speed"].isNull()) {
+    if (!in["start_backlog_speed"].is<long>() || !ConversationStartPolicy::validBacklogSpeed(in["start_backlog_speed"].as<long>())) return "invalid_backlog_speed";
+    s.startBacklogSpeed = in["start_backlog_speed"].as<long>();
   }
   JsonVariantConst leds = in["led"], eyes = in["eye"];
   for (uint8_t i = 0; i < StateCount; ++i) {
@@ -86,6 +92,9 @@ void toJson(JsonObject o) {
   o["cheeks"] = g.cheeks;
   o["wake_word"] = g.wakeWord;
   o["wake_threshold_milli"] = g.wakeThresholdMilli;
+  o["wake_near_miss_log"] = g.wakeNearMissLog;
+  o["start_backlog_speed"] = g.startBacklogSpeed;
+  o["search_parallel_connect"] = g.searchParallelConnect;
   JsonObject led = o["led"].to<JsonObject>();
   JsonObject eye = o["eye"].to<JsonObject>();
   for (uint8_t i = 0; i < StateCount; ++i) {

@@ -29,6 +29,7 @@ const ERRORS: Record<string, string> = {
   invalid_led: "Ogiltig lampinställning.", invalid_eye_color: "Ogiltig ögonfärg.", save_failed: "Roboten kunde inte spara.",
   invalid_proximity_threshold: "Närhetsgränsen måste vara 5–2047 i v63, eller 200–2047 i v62.",
   invalid_wake_min_peak: "Ogiltigt ljudskydd för väckning.", invalid_wake_threshold: "Ogiltig väckningskänslighet.",
+  invalid_backlog_speed: "Starttempot måste vara 1–8 gånger realtid.",
 };
 const SLEEP_OPTIONS = [[15, "15 s"], [45, "45 s"], [120, "2 min"], [600, "10 min"], [0, "Aldrig"]] as const;
 const OFF_OPTIONS = [[10, "10 s"], [30, "30 s"], [120, "2 min"], [0, "Aldrig"]] as const;
@@ -74,7 +75,8 @@ export function PersonalityPage() {
       const supported = proximitySupported ? editable : noProximity;
       const { wake_word, ...noWake } = supported;
       const { status_text, listening_waves, eyebrows, cheeks, ...legacy } = noWake;
-      const r = await robot.savePersonality(wakeSupported ? supported : appearanceSupported ? noWake : legacy);
+      const { start_backlog_speed, ...withoutBacklog } = supported;
+      const r = await robot.savePersonality(wakeSupported ? (typeof saved?.start_backlog_speed === "number" ? supported : withoutBacklog) : appearanceSupported ? noWake : legacy);
       if (!r.ok || !r.personality) { toast.error(ERRORS[r.error ?? ""] ?? r.error ?? "Kunde inte spara"); return; }
       setP({ ...DEFAULTS, ...r.personality }); setSaved({ ...DEFAULTS, ...r.personality }); toast.success("Sparat – gäller direkt på roboten");
     } catch (e) { fail(e); } finally { setBusy(false); }
@@ -172,6 +174,16 @@ export function PersonalityPage() {
                 </Select>
                 <p className="text-xs text-muted-foreground">Lägre gräns kan ge fler falskväckningar. Modellen är fortfarande ”Hi Stack Chan”; ”Hej” och ”Hey” är inte garanterade.</p>
                 </div>}
+            </div>}
+            {typeof saved?.start_backlog_speed === "number" && <div className="space-y-2 py-4"><Label htmlFor="backlog-speed">Tal inspelat under uppkoppling</Label>
+              <Select disabled={busy} value={String(p.start_backlog_speed ?? 4)} onValueChange={(v) => set("start_backlog_speed", Number(v))}>
+                <SelectTrigger id="backlog-speed"><SelectValue /></SelectTrigger><SelectContent>
+                  <SelectItem value="1">1× – realtid (säkrast)</SelectItem><SelectItem value="2">2× – v93–v96</SelectItem>
+                  <SelectItem value="4">4× – standard från v97</SelectItem><SelectItem value="8">8× – snabbast</SelectItem>
+                  {![1, 2, 4, 8].includes(p.start_backlog_speed ?? 4) && <SelectItem value={String(p.start_backlog_speed)}>Egen inställning</SelectItem>}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">Det du säger medan roboten kopplar upp sparas och skickas sedan ikapp. Snabbare ger kortare väntan på svar; om Gemini börjar höra fel vid samtalsstart, välj ett lägre tempo.</p>
             </div>}
           </CardContent>
         </Card>

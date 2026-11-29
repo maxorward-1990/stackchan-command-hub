@@ -3,6 +3,7 @@
 // edited from Command Hub's Personality page and applied immediately, without reflashing.
 #include <cstdint>
 #include "WakeWordPolicy.h"
+#include "ConversationStartPolicy.h"
 #include <cstring>
 #include <cstddef>
 
@@ -31,6 +32,9 @@ struct Settings {
   bool cheeks = true;
   bool wakeWord = false;         // v50: local "Hi Stack Chan" wake word while idle
   uint16_t wakeThresholdMilli = WakeWordPolicy::kDefaultThresholdMilli;
+  bool wakeNearMissLog = false;  // v97: diagnostic shadow WakeNet at 0.40 (extra CPU/PSRAM while on)
+  bool searchParallelConnect = true;  // v97: reconnect Live while the web search runs
+  uint8_t startBacklogSpeed = ConversationStartPolicy::defaultBacklogSpeed;  // v97: x real time
   Led led[StateCount];
   uint32_t eye[StateCount] = {kNoColor, kNoColor, kNoColor, kNoColor, kNoColor, kNoColor, kNoColor};
 };

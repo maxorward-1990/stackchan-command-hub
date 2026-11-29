@@ -11,6 +11,12 @@ constexpr uint32_t kRetryAfterFailureMs = 30000;     // mic/model start failure 
 constexpr uint16_t kDefaultThresholdMilli = 490;
 inline bool validThresholdMilli(long value) { return value >= 450 && value <= 750; }
 inline bool hasExternalMemory(size_t bytes) { return bytes > 0; }
+// v97: WakeNet exposes no score. With personality "wake_near_miss_log" on, a second (shadow) instance runs at
+// the lowest allowed threshold and only logs "[WAKE] near-miss" when it fires but the real one does not;
+// one log line per utterance (a detection spans several chunks).
+constexpr uint16_t kNearMissThresholdMilli = 400;
+constexpr uint32_t kNearMissGapMs = 2000;
+inline bool nearMissLogDue(uint32_t now, uint32_t lastLogMs) { return !lastLogMs || now - lastLogMs >= kNearMissGapMs; }
 
 struct Inputs {
   bool enabled = false;        // personality wake_word (default off)

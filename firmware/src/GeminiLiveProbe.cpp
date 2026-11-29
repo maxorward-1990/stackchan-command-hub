@@ -110,7 +110,10 @@ bool GeminiLiveProbe::begin(const char* api_key) {
 
 bool GeminiLiveProbe::connect() {
   if (!configured_) return false;
-  if (WebResearch::busy()) { last_error_ = "search_still_running"; return false; }
+  // v97: the search handoff itself may open the next Live session while Tavily runs (parallel_live_).
+  if (WebResearch::busy() && !(parallel_live_ && search_handoff_.stage == SearchHandoffPolicy::Stage::Searching)) {
+    last_error_ = "search_still_running"; return false;
+  }
   WakeWord::stop(); // Includes text/USB starts, not only display/wake starts.
   if (WiFi.status() != WL_CONNECTED) { last_error_ = "wifi_offline"; return false; }
   if (connected_ && setup_complete_) return true;
@@ -139,6 +142,7 @@ bool GeminiLiveProbe::connect() {
 
 void GeminiLiveProbe::disconnect(bool intentional, const char* finalEmotion) {
   search_handoff_.cancel();
+  parallel_live_ = false;
   handoff_query_ = "";
   handoff_resume_voice_ = false;
   heap_caps_free(handoff_packet_); handoff_packet_ = nullptr; handoff_packet_size_ = 0;
@@ -229,22 +233,46 @@ void GeminiLiveProbe::loop() {
     search_handoff_.searching(); pending_tool_started_ms_ = millis();
     if (emotion_) emotion_->setEmotion("thinking");
     Serial.println("[SEARCH] phase=live_closed_searching");
+    // v97: open the next Live session while Tavily runs instead of after the result.
+    const size_t freeInt = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    const size_t largestInt = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    parallel_live_ = SearchHandoffPolicy::parallelConnect(Personality::get().searchParallelConnect, freeInt, largestInt);
+    Serial.printf("[SEARCH] parallel_connect=%s internal_free=%u internal_largest=%u\n", parallel_live_ ? "yes" : "no",
+                  static_cast<unsigned>(freeInt), static_cast<unsigned>(largestInt));
+    if (parallel_live_ && !connect()) {
+      Serial.printf("[SEARCH] parallel_connect_failed error=%s; reconnect after result\n", last_error_.c_str());
+      parallel_live_ = false; last_error_ = "";
+    }
     return;
   }
   if (search_handoff_.stage == SearchHandoffPolicy::Stage::Searching) {
     if (LiveSessionPolicy::expired(millis(), pending_tool_started_ms_, LiveSessionPolicy::toolDeadlineMs)) {
       last_error_ = "internet_tool_timeout"; disconnect(true, "error"); return;
     }
+    // v97: the parallel Live session's setupComplete (or close) is handled while the search runs.
+    if (parallel_live_) drainWsEvents();
+    if (search_handoff_.stage != SearchHandoffPolicy::Stage::Searching) return;
     String result;
     if (!WebResearch::takeResult(result)) return;
+    const unsigned long searchMs = millis() - pending_tool_started_ms_;
     if (!search_handoff_.result(result.length()) || !buildSearchAnswer(result)) {
       last_error_ = "search_answer_allocation_or_result_failed"; disconnect(true, "error"); return;
     }
     pending_tool_started_ms_ = 0;
     continuous_conversation_ = handoff_resume_voice_;
     resume_conversation_after_text_ = handoff_resume_voice_;
-    if (!connect()) { disconnect(true, "error"); return; }
-    Serial.println("[SEARCH] phase=reconnecting_with_result");
+    if (isReady()) {  // v97: Live already set up during the search -> answer at once
+      Serial.printf("[SEARCH] phase=result_on_ready_live search_ms=%lu\n", searchMs);
+      parallel_live_ = false;
+      sendSearchAnswer();
+      return;
+    }
+    const bool pendingParallel = parallel_live_ && connect_requested_;
+    parallel_live_ = false;
+    if (pendingParallel) connect_started_ms_ = millis();  // the connect timeout counts from the result
+    else if (!connect()) { disconnect(true, "error"); return; }
+    Serial.printf("[SEARCH] phase=reconnecting_with_result search_ms=%lu live=%s\n", searchMs,
+                  pendingParallel ? "connecting" : "new");
     return;
   }
   drainWsEvents();
@@ -1024,13 +1052,19 @@ void GeminiLiveProbe::recordAndSendAudioChunk() {
 
 void GeminiLiveProbe::drainInputAudio() {
   if (!isReady() || discard_audio_) return;
-  // v93: a backlog (speech buffered while connecting) drains at 2x real time instead of a burst.
+  // v93: a backlog (speech buffered while connecting) is paced instead of a burst; v97: owner-tunable speed.
+  const uint8_t speed = Personality::get().startBacklogSpeed;
   if (input_queue_.count > 1 && !backlog_logged_) {
     backlog_logged_ = true;
-    Serial.printf("[START] paced backlog_ms=%u\n", static_cast<unsigned>(input_queue_.count * ConversationStartPolicy::chunkMs));
+    backlog_started_ms_ = millis();
+    Serial.printf("[START] paced backlog_ms=%u speed=%ux\n", static_cast<unsigned>(input_queue_.count * ConversationStartPolicy::chunkMs),
+                  static_cast<unsigned>(speed));
   }
-  if (input_queue_.count <= 1) backlog_logged_ = false;
-  for (int i = 0; i < 2 && ConversationStartPolicy::sendNow(input_queue_.count, millis(), last_input_send_ms_); ++i) {
+  if (input_queue_.count <= 1 && backlog_logged_) {
+    backlog_logged_ = false;
+    Serial.printf("[START] backlog drained_ms=%lu\n", static_cast<unsigned long>(millis() - backlog_started_ms_));
+  }
+  for (int i = 0; i < 2 && ConversationStartPolicy::sendNow(input_queue_.count, millis(), last_input_send_ms_, speed); ++i) {
     if (!ws_out_ || uxQueueSpacesAvailable(ws_out_) < 2) return;
     const int16_t* pcm = input_queue_.front();
     if (!pcm) return;
@@ -1039,7 +1073,7 @@ void GeminiLiveProbe::drainInputAudio() {
       last_error_ = "microphone_audio_send_failed"; disconnect(true, "error"); return;
     }
     input_queue_.pop(); ++mic_chunks_sent_;
-    last_input_send_ms_ = millis();
+    last_input_send_ms_ = ConversationStartPolicy::pacedSendMs(millis(), last_input_send_ms_, speed);
   }
 }
 
@@ -1190,7 +1224,16 @@ void GeminiLiveProbe::processWsEvent(WStype_t type, uint8_t* payload, size_t len
       break; // heartbeat pong
       break;
     case WStype_DISCONNECTED: {
+      if (self_->parallel_live_ && self_->search_handoff_.stage == SearchHandoffPolicy::Stage::Searching) {
+        // v97: the early Live session failed or closed; keep the search and reconnect after its result.
+        self_->parallel_live_ = false;
+        self_->connected_ = false; self_->setup_complete_ = false;
+        self_->connect_requested_ = false; self_->connect_started_ms_ = 0; self_->ws_run_ = false;
+        Serial.println("[SEARCH] parallel_live_closed; reconnect after result");
+        break;
+      }
       self_->search_handoff_.cancel();
+      self_->parallel_live_ = false;
       self_->handoff_query_ = "";
       self_->handoff_resume_voice_ = false;
       heap_caps_free(self_->handoff_packet_); self_->handoff_packet_ = nullptr; self_->handoff_packet_size_ = 0;
@@ -1276,6 +1319,10 @@ void GeminiLiveProbe::handleMessage(uint8_t* payload, size_t length) {
     Serial.println("Status: Gemini setup ok");
     if (search_handoff_.stage == SearchHandoffPolicy::Stage::Reconnecting) {
       sendSearchAnswer();
+    } else if (search_handoff_.stage == SearchHandoffPolicy::Stage::Searching) {
+      // v97 parallel connect: Live is ready before Tavily; the result is sent as soon as it arrives.
+      Serial.printf("[SEARCH] phase=live_ready_waiting_for_result search_elapsed_ms=%lu\n",
+                    static_cast<unsigned long>(millis() - pending_tool_started_ms_));
     } else if (pending_text_turn_) {
       String toSend = pending_text_;
       pending_text_turn_ = false;

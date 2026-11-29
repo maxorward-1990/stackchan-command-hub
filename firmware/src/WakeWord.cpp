@@ -19,6 +19,9 @@ model_iface_data_t* wnData = nullptr;
 char* modelName = nullptr;
 int chunk = 0;
 uint16_t appliedThresholdMilli = 0;
+model_iface_data_t* shadow = nullptr;  // v97 near-miss logger (diagnostic, off by default)
+bool appliedNearMiss = false;
+uint32_t lastNearMissMs = 0, nearMisses = 0;
 constexpr int kBufs = 3;
 int16_t* bufs[kBufs] = {};
 int head = 0, pending = 0;
@@ -40,6 +43,7 @@ void memoryLog(const char* phase) {
 }
 
 void unload() {
+  if (shadow) { wn->destroy(shadow); shadow = nullptr; }
   if (wnData) { wn->destroy(wnData); wnData = nullptr; }
   for (auto& buf : bufs) { if (buf) heap_caps_free(buf); buf = nullptr; }
   chunk = 0;
@@ -73,6 +77,17 @@ bool load() {
         if (!buf) break;
       }
       if (bufs[kBufs - 1]) {
+        appliedNearMiss = Personality::get().wakeNearMissLog;
+        if (appliedNearMiss) {
+          shadow = wn->create(modelName, DET_MODE_95);
+          const float t = WakeWordPolicy::kNearMissThresholdMilli / 1000.0f;
+          if (shadow && wn->set_det_threshold(shadow, t, 1)) {
+            Serial.printf("[WAKE] near-miss log on shadow_threshold=%.3f\n", wn->get_det_threshold(shadow, 1));
+          } else {
+            if (shadow) { wn->destroy(shadow); shadow = nullptr; }
+            Serial.println("[WAKE] near-miss shadow unavailable; wake word runs without it");
+          }
+        }
         Serial.printf("[WAKE] ready model=%s word=%s chunk=%d threshold=%.3f\n", modelName,
           wn->get_word_name(wnData, 1), chunk, wn->get_det_threshold(wnData, 1));
         memoryLog("loaded");
@@ -118,7 +133,8 @@ void stop() {
 bool loop(bool mayListen) {
   if (!available()) return false;
   if (!mayListen) { stop(); return false; }
-  if (wnData && appliedThresholdMilli != Personality::get().wakeThresholdMilli) stop();
+  if (wnData && (appliedThresholdMilli != Personality::get().wakeThresholdMilli ||
+                 appliedNearMiss != Personality::get().wakeNearMissLog)) stop();
   if (!running) {
     if (M5.Speaker.isPlaying()) return false;
     if (M5.Speaker.isRunning()) M5.Speaker.end();
@@ -147,6 +163,14 @@ bool loop(bool mayListen) {
                     static_cast<unsigned long>(d0 - startedMs), static_cast<unsigned long>(millis() - d0));
       stop(); // free active model before caller starts Gemini TLS
       return true;
+    }
+    if (shadow && wn->detect(shadow, pcm) == WAKENET_DETECTED && WakeWordPolicy::nearMissLogDue(millis(), lastNearMissMs)) {
+      lastNearMissMs = millis() | 1;
+      int peak = 0;
+      for (int i = 0; i < chunk; ++i) { int v = abs(pcm[i]); if (v > peak) peak = v; }
+      Serial.printf("[WAKE] near-miss shadow=%.3f threshold=%.3f peak=%d count=%lu listened_ms=%lu\n",
+                    wn->get_det_threshold(shadow, 1), wn->get_det_threshold(wnData, 1), peak,
+                    static_cast<unsigned long>(++nearMisses), static_cast<unsigned long>(millis() - startedMs));
     }
   }
   while (pending < 2) {

@@ -19,4 +19,8 @@ int main() {
   a.sinceConversationEndMs = 1500; assert(mayListen(a));
   a = idle; a.sinceFailureMs = 29999; assert(!mayListen(a));
   a.sinceFailureMs = 30000; assert(mayListen(a));
+  // v97 near-miss log: once per 2 s, wrap-safe; the shadow threshold is the lowest WakeNet accepts.
+  assert(nearMissLogDue(5000, 0) && !nearMissLogDue(6999, 5000) && nearMissLogDue(7000, 5000));
+  assert(nearMissLogDue(1000, UINT32_MAX - 1000));
+  static_assert(kNearMissThresholdMilli < kDefaultThresholdMilli && kNearMissThresholdMilli >= 400);
 }

@@ -19,6 +19,10 @@ int main() {
     assert(!g.ready()); // Send exactly once after setupComplete.
     g.cancel();
   }
+  // v97 parallel Live connect: owner switch plus internal-RAM headroom.
+  assert(parallelConnect(true, 40000, 12000));
+  assert(!parallelConnect(false, 200000, 100000));
+  assert(!parallelConnect(true, 39999, 30000) && !parallelConnect(true, 90000, 11999));
   for (Stage s : {Stage::Queued, Stage::Searching, Stage::Reconnecting, Stage::Answering}) {
     g.stage = s; g.cancel();
     assert(!g.active() && !g.result(100) && !g.ready()); // Late results after Stop cannot restart Live.

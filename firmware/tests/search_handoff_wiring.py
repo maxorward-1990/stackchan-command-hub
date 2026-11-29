@@ -15,14 +15,23 @@ prepare = main.split('WebResearch::setPrepare([]()', 1)[1].split('});', 1)[0]
 assert prepare.index('WakeWord::stop()') < prepare.index('gemini.disconnect')
 assert 'client.setCACert(kTavilyRoots)' in search
 assert 'setInsecure' not in search
-assert 'if (WebResearch::busy())' in live.split('bool GeminiLiveProbe::connect()', 1)[1].split('void GeminiLiveProbe::disconnect', 1)[0]
+connect = live.split('bool GeminiLiveProbe::connect()', 1)[1].split('void GeminiLiveProbe::disconnect', 1)[0]
+# Only the search handoff's own parallel reconnect (v97) may open Live while Tavily runs.
+assert 'if (WebResearch::busy() && !(parallel_live_ && search_handoff_.stage == SearchHandoffPolicy::Stage::Searching))' in connect
 assert 'w.search = WebResearch::busy() || ' in main  # v75+: Tuya/Commons also block wake listening
 assert 'w.conversation = busy || gemini.isConnecting();' in main
-dispatch = live.split('void GeminiLiveProbe::loop()', 1)[1].split('drainWsEvents();', 1)[0]
+dispatch = live.split('void GeminiLiveProbe::loop()', 1)[1].split('\n  drainWsEvents();\n  pumpAudio();', 1)[0]
 assert 'WebResearch::start(query)' in dispatch and 'buildSearchAnswer(result)' in dispatch
 tool = live.split('if (toolName == "search_web")', 1)[1].split('if (toolName == "control_lights")', 1)[0]
 assert 'search_handoff_.queue(' in tool and 'WebResearch::start(' not in tool
 disconnect = live.split('void GeminiLiveProbe::disconnect(', 1)[1].split('void GeminiLiveProbe::loop', 1)[0]
+assert 'parallel_live_ = false;' in disconnect
+searching = dispatch.split('Stage::Searching) {', 1)[1]
+assert searching.index('if (parallel_live_) drainWsEvents();') < searching.index('WebResearch::takeResult(result)')
+assert searching.index('buildSearchAnswer(result)') < searching.index('if (isReady())') < searching.index('sendSearchAnswer();')
+closed = live.split('case WStype_DISCONNECTED: {', 1)[1]
+assert closed.index('parallel_live_ && self_->search_handoff_.stage == SearchHandoffPolicy::Stage::Searching') < closed.index('search_handoff_.cancel()')
+assert 'Personality::get().searchParallelConnect' in dispatch
 assert 'search_handoff_.cancel()' in disconnect and 'heap_caps_free(handoff_packet_)' in disconnect
 assert 'WebResearch::cancel()' in disconnect and 'clearWsQueues(true)' in disconnect
 print('Search preparation, verified TLS, deferred dispatch, reconnect and cancellation wiring passed (hardware unverified)')
