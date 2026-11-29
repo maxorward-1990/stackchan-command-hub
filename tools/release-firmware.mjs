@@ -15,9 +15,17 @@ export function addRelease(source, build, notes, recommend, date) {
   if (!/^[0-9a-f]{32}$/.test(build.md5 ?? "") || !(build.size > 0))
     throw new Error("MD5 eller storlek saknas");
   if (build.address !== "0x10000") throw new Error("Endast app-bilder på 0x10000 kan släppas här");
-  if (source.includes(`{ id: "${id}",`)) throw new Error(`${id} finns redan i Firmware-fliken`);
   const rec = /export const RECOMMENDED_ID = "(v\d+)";/.exec(source);
   if (!rec) throw new Error("RECOMMENDED_ID saknas");
+  if (source.includes(`{ id: "${id}",`)) {
+    // A newer preview build of the same version replaces an experimental, not recommended entry;
+    // a released (non-experimental) or recommended version is never overwritten.
+    const start = source.indexOf(`  { id: "${id}", experimental: true,`);
+    if (start < 0 || rec[1] === id) throw new Error(`${id} finns redan i Firmware-fliken`);
+    const end = source.indexOf("] },\n", start);
+    if (end < 0) throw new Error(`${id}: kunde inte ersätta posten`);
+    source = source.slice(0, start) + source.slice(end + "] },\n".length);
+  }
   const recEntry = source.slice(source.indexOf(`{ id: "${rec[1]}",`));
   const parts = /\n    parts: \[\n[\s\S]*?\n    \],\n/.exec(
     recEntry.slice(0, recEntry.indexOf("notes:")),

@@ -815,7 +815,8 @@ void loop() {
     w.enabled = Personality::get().wakeWord; w.modelReady = WakeWord::available();
     w.recording = gemini.isRecording(); w.speaking = gemini.isSpeaking() || M5.Speaker.isPlaying();
     w.conversation = busy || gemini.isConnecting(); w.camera = CameraStream::active(); w.menu = TouchMenu::active();
-    w.diagnostics = AudioDiagnostics::busy() || servoGestures.active() || M5StackChan.Motion.isMoving() || memoryGuard.pauseWake(guardNow);
+    w.diagnostics = AudioDiagnostics::busy() || servoGestures.active() || M5StackChan.Motion.isMoving() || memoryGuard.pauseWake(guardNow) ||
+                    gemini.reactionBusy();  // v92: no wake-word start between a goodbye face and its nod
     w.search = WebResearch::busy() || SmartHome::busy() || InternetVisual::busy();
     if (!WakeWord::listening() && heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) < 8192) w.search = true;  // Start-only I2S DMA guard
     uint32_t nowW = millis();

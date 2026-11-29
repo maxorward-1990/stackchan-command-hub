@@ -36,4 +36,15 @@ describe("release-firmware", () => {
     expect(() => addRelease(source, { ...build, address: "0x0" }, [], false, "x")).toThrow();
     expect(() => addRelease(source, { ...build, md5: "nope" }, [], false, "x")).toThrow();
   });
+  it("replaces an experimental entry of the same version with the newer preview build", () => {
+    const first = addRelease(source, { ...build, version: "custom-v99", md5: "a".repeat(32), commit: "1111111aaa" }, [], false, "2026-11-29").source;
+    const second = addRelease(first, { ...build, version: "custom-v99", md5: "b".repeat(32), commit: "2222222bbb" }, [], false, "2026-11-29").source;
+    expect(second.split('{ id: "v99",').length - 1).toBe(1);
+    expect(second).toContain("b".repeat(32));
+    expect(second).not.toContain("a".repeat(32));
+    expect(second).toContain("commit 2222222");
+    // The recommended version is never replaced.
+    const recId = /RECOMMENDED_ID = "(v\d+)"/.exec(source)![1];
+    expect(() => addRelease(source, { ...build, version: `custom-${recId}` }, [], false, "x")).toThrow();
+  });
 });

@@ -378,7 +378,7 @@ void GeminiLiveProbe::loop() {
     if (reactionsActive()) react(ReactionPolicy::Error);  // v92: stuck connect counts as "fastnat"
     return;
   }
-  if (continuous_conversation_ && isReady() && !awaiting_reply_ms_ &&
+  if (continuous_conversation_ && isReady() && !awaiting_reply_ms_ && !listen_after_motion_ &&
       LiveSessionPolicy::canResume(realtime_recording_, speaking_, M5.Speaker.isPlaying(1), toolPending()) &&
       !pending_start_recording_ && !user_turn_end_pending_ && stopped_recording_ms_ &&
       millis() - stopped_recording_ms_ > CONTINUOUS_RECORD_WATCHDOG_MS) {
@@ -1326,8 +1326,13 @@ void GeminiLiveProbe::handleToolCalls(JsonArray functionCalls) {
     Serial.printf("GeminiLive: toolCall count=%u\n", static_cast<unsigned>(functionCalls.size()));
     text_turn_active_ = false;
     if (emotion_ && !realtime_recording_) emotion_->setEmotion("thinking");
-    react(ReactionPolicy::Heard);  // v92: Gemini answering with a tool means the question was heard
+    bool ending = false;
+    for (JsonObject fc : functionCalls) if (!strcmp(fc["name"] | "", "end_session")) ending = true;
+    // v92: Gemini answering with a tool means the question was heard; a goodbye turn only gets the goodbye reaction.
+    if (ending) { reaction_heard_ = reaction_thinking_ = reaction_answered_ = true; reaction_queue_.clear(); }
+    else react(ReactionPolicy::Heard);
     for (JsonObject fc : functionCalls) {
+      if (ending) break;
       const char* n = fc["name"] | "";
       // An explicit head request is the reaction itself: drop a waiting reaction gesture, never lift over it.
       if (PlaybackMotionPolicy::motionTool(n)) { reaction_queue_.clear(); reaction_thinking_ = true; break; }
@@ -1496,6 +1501,7 @@ bool GeminiLiveProbe::reactionsActive() const {
 }
 
 void GeminiLiveProbe::resetReactionTurn() {
+  reaction_queue_.clear();  // the mic is opening: gestures from the previous turn are stale
   reaction_heard_ = reaction_thinking_ = reaction_answered_ = false;
   reaction_heard_ms_ = 0;
   reaction_face_ms_ = 0; reaction_restore_[0] = 0;
@@ -1505,13 +1511,13 @@ void GeminiLiveProbe::resetReactionTurn() {
 void GeminiLiveProbe::react(uint8_t event) {
   using namespace ReactionPolicy;
   if (event >= EventCount || !reactionsActive()) return;
-  if (event == Heard) { if (reaction_heard_) return; reaction_heard_ = true; reaction_heard_ms_ = millis(); }
+  if (event == Heard) { if (reaction_heard_ || end_session_requested_) return; reaction_heard_ = true; reaction_heard_ms_ = millis(); }
   if (event == Thinking) {
     if (reaction_thinking_ || reaction_answered_ || end_session_requested_) return;
     reaction_thinking_ = true; reaction_heard_ = true;
   }
   if (event == Answer) {
-    if (reaction_answered_) return;
+    if (reaction_answered_ || end_session_requested_) return;
     reaction_answered_ = true;
     reaction_queue_.dropLift();
     if (tool_bridge_ && tool_bridge_->settleLift()) reaction_moving_ = true;
