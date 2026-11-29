@@ -74,7 +74,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     new Date().toISOString().slice(0, 10),
   );
   const target = join(root, "public/firmware", `${id}-app.bin`);
-  if (existsSync(target)) throw new Error(`${target} finns redan`);
+  // The image may only be overwritten when addRelease replaced that version's experimental entry.
+  const replacing = readFileSync(file, "utf8").includes(`{ id: "${id}",`);
+  if (existsSync(target) && !replacing) throw new Error(`${target} finns redan`);
   copyFileSync(binPath, target);
   writeFileSync(file, source);
   console.log(
