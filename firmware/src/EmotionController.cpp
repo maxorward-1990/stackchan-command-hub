@@ -103,7 +103,7 @@ void EmotionController::loop() {
     enterSleepDisplayOff(externalPower);
   }
 
-  uint32_t faceInterval = (mode_ == Mode::Speaking) ? kSpeakingFaceIntervalMs : kFaceIntervalMs;
+  uint32_t faceInterval = (mode_ == Mode::Speaking || talkOverlay_) ? kSpeakingFaceIntervalMs : kFaceIntervalMs;
   if (!sleepDisplayOff_ && (lastFaceMs_ == 0 || now - lastFaceMs_ >= faceInterval)) {
     lastFaceMs_ = now;
     PerfMonitor::Scope timing(PerfMonitor::Lcd);
@@ -419,6 +419,10 @@ void EmotionController::renderFace() {
     }
   }
 
+  if (talkOverlay_ && !talking && mode_ != Mode::Sleep) {
+    talking = true;
+    talkShape = (frame_ * 2) % 8;
+  }
   if (talking) {
     // Viseme-ish talking mouth: vary width/height and leave a dark inner mouth,
     // so speech is visually obvious rather than a single static open blob.

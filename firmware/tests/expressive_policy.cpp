@@ -42,6 +42,16 @@ int main() {
     assert(!std::strstr(instruction(l, false, true), "servo_gesture"));
     assert(instruction(l, false, false)[0] == 0);
   }
-  assert(std::strlen(instruction(Expressive::Lots, true, true)) < 1400);
+  assert(std::strlen(instruction(Expressive::Lots, true, true)) + std::strlen(kTail) < 1900);
+  assert(std::strstr(kTail, "little_dance") && std::strstr(kTail, "never before other tools"));
+  // v91b: only small gestures are body language.
+  assert(bodyGesture("nod_yes") && bodyGesture("curious_tilt") && bodyGesture("look_at_user"));
+  assert(!bodyGesture("little_dance") && !bodyGesture("search_left_wide") && !bodyGesture("center_head") && !bodyGesture("look_left") && !bodyGesture(nullptr));
+  assert(smallHeadMotion(2, 10, 5) && !smallHeadMotion(4, 1, 1) && !smallHeadMotion(1, 25, 0) && !smallHeadMotion(1, 0, 16) && !smallHeadMotion(0, 0, 0));
+  assert(emptyEmotion("neutral") && emptyEmotion("speaking") && !emptyEmotion("happy") && !emptyEmotion("thinking"));
+  // Sync to the call's place in the speech, not to the first audio.
+  assert(reached(0, 0) && !reached(23999, 24000) && reached(24000, 24000));
+  // Nothing new starts in the last 0.6 s of a finished reply.
+  assert(tooLate(true, 14399) && !tooLate(true, 14400) && !tooLate(false, 0));
   return 0;
 }

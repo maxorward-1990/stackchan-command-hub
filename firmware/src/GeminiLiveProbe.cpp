@@ -499,7 +499,10 @@ void GeminiLiveProbe::sendSetup() {
   if (SmartHome::available()) instruction += " SMART LIGHTS (overrides earlier statements that lamps are unavailable): control_lights switches the owner's own Smart Life lights and sockets via the Tuya cloud. Use it whenever asked to turn on/off, dim or colour lights; match the user's words to the known device names; confirm only what the result lists as changed. Only call it for what the user asks in their latest words: never repeat or redo a light request from earlier in the conversation or from remembered context, and if the latest words are unclear or sound like noise, ask instead of acting. Use 'lights' or 'all' only when the user clearly means every lamp.";
   if (!ToolToggle::on(ToolToggle::Gestures)) instruction += " MOTOR TOOLS ARE DISABLED by the saved head-movement setting. You cannot nod, turn or dance in this session. Do not imitate success with face changes or camera; tell the user to enable Huvudrörelser & gester in Command Hub and start a new conversation.";
   if (expressiveActive())
-    instruction += ExpressivePolicy::instruction(Personality::get().expressive, ToolToggle::on(ToolToggle::Gestures), ToolToggle::on(ToolToggle::Emotions));
+  {
+    const char* body = ExpressivePolicy::instruction(Personality::get().expressive, ToolToggle::on(ToolToggle::Gestures), ToolToggle::on(ToolToggle::Emotions));
+    if (body[0]) { instruction += body; instruction += ExpressivePolicy::kTail; }
+  }
   if (tool_bridge_) instruction += " External services are available only if their tools appear in this session; absence means not configured, not a broken internet connection.";
   char currentUtc[32]; int utcOffset = 0;
   if (ClockPolicy::format(time(nullptr), "UTC", currentUtc, sizeof(currentUtc), utcOffset)) {
@@ -660,6 +663,7 @@ void GeminiLiveProbe::streamAudioDeltaBase64(const String& b64) {
     audio_backpressure_wait_ms_ += waited;
     if (audioFifoCount() >= AUDIO_RING_BUFFERS - 3) { ++audio_dropped_; Serial.println("GeminiLive: audio fifo full"); return; }
     audio_fifo_[audio_fifo_tail_] = {next_audio_buf_, static_cast<size_t>(len / 2)};
+    audio_received_samples_ += static_cast<uint32_t>(len / 2);
     audio_fifo_tail_ = (audio_fifo_tail_ + 1) % AUDIO_RING_BUFFERS;
     next_audio_buf_ = (next_audio_buf_ + 1) % AUDIO_RING_BUFFERS;
     size_t samples = queuedAudioSamples();
@@ -703,6 +707,7 @@ void GeminiLiveProbe::pumpAudio() {
       ++audio_dropped_; Serial.println("GeminiLive: audio chunk queue failed");
     } else {
       ++audio_chunks_;
+      audio_played_samples_ += static_cast<uint32_t>(e.samples);
     }
     audio_fifo_head_ = (audio_fifo_head_ + 1) % AUDIO_RING_BUFFERS;
     playback_drain_started_ms_ = millis();
@@ -1328,6 +1333,25 @@ void GeminiLiveProbe::handleToolCalls(JsonArray functionCalls) {
       // Face/status do not cut speech; motor tools pause capture until completion.
       const bool withSpeech = fc["args"]["with_speech"] | false;
       const bool deferMotion = ExpressivePolicy::deferMotion(expressive, PlaybackMotionPolicy::motionTool(name), withSpeech);
+      bool bodyOk = true;  // v91b: only small gestures count as body language
+      if (deferMotion && toolName == "servo_gesture") bodyOk = ExpressivePolicy::bodyGesture(fc["args"]["gesture"] | "");
+      if (deferMotion && toolName == "head_motion") {
+        float yaw = 0, pitch = 0; size_t n = 0;
+        for (JsonObjectConst st : fc["args"]["steps"].as<JsonArrayConst>()) {
+          ++n; const float x = fabsf(st["x_deg"] | 0.0f), y = fabsf(st["y_deg"] | 0.0f);
+          if (x > yaw) yaw = x;
+          if (y > pitch) pitch = y;
+        }
+        bodyOk = ExpressivePolicy::smallHeadMotion(n, yaw, pitch);
+      }
+      if (expressive && toolName == "set_emotion" && ExpressivePolicy::emptyEmotion(fc["args"]["emotion"] | "")) {
+        auto fr = functionResponses.add<JsonObject>();
+        if (id && id[0]) fr["id"] = id;
+        fr["name"] = name; fr["response"]["ok"] = true;
+        fr["response"]["message"] = "The talking face returns by itself. Keep talking.";
+        Serial.println("[UTTRYCK] neutral/speaking ignored");
+        continue;
+      }
       bool cosmetic = toolName == "set_emotion" || toolName == "get_robot_status" || deferMotion;
       if (realtime_recording_ && !cosmetic) stopRealtimeRecord();
       if (deferMotion || (toolName == "set_emotion" && ExpressivePolicy::deferEmotion(expressive, fc["args"]["emotion"] | ""))) {
@@ -1337,8 +1361,9 @@ void GeminiLiveProbe::handleToolCalls(JsonArray functionCalls) {
         fr["name"] = name;
         fr["response"]["ok"] = true;
         if (!deferMotion) {
+          if (emotion_shown_ms_ && emotion_ && speaking_) { emotion_->setTalkOverlay(false); emotion_->setEmotion("speaking"); }
           strlcpy(deferred_emotion_, fc["args"]["emotion"] | "", sizeof(deferred_emotion_));
-          emotion_shown_ms_ = 0;
+          emotion_shown_ms_ = 0; emotion_at_ = audio_received_samples_;
           fr["response"]["emotion"] = deferred_emotion_;
           fr["response"]["starts_with_speech"] = true;
           fr["response"]["message"] = "Shows while you speak. Keep talking; do not mention it or repeat yourself.";
@@ -1347,19 +1372,21 @@ void GeminiLiveProbe::handleToolCalls(JsonArray functionCalls) {
         }
         const size_t bytes = measureJson(fc["args"]);
         if (!deferred_) deferred_ = static_cast<DeferredMotion*>(heap_caps_malloc(sizeof(DeferredMotion) * ExpressivePolicy::maxDeferred, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-        if (deferred_ && ExpressivePolicy::fits(deferred_count_, bytes)) {
+        if (bodyOk && deferred_ && ExpressivePolicy::fits(deferred_count_, bytes)) {
           DeferredMotion& slot = deferred_[deferred_count_];
+          slot.at = audio_received_samples_;
           strlcpy(slot.name, name, sizeof(slot.name));
           serializeJson(fc["args"], slot.args, sizeof(slot.args));
           if (!deferred_count_) deferred_since_ms_ = millis();
           ++deferred_count_;
           fr["response"]["starts_with_speech"] = true;
           fr["response"]["message"] = "Starts when your voice plays. Keep talking; do not mention it or repeat yourself.";
-          Serial.printf("[UTTRYCK] %s waits for speech (queued=%u)\n", name, static_cast<unsigned>(deferred_count_));
+          Serial.printf("[UTTRYCK] %s waits for speech (queued=%u at_ms=%lu)\n", name, static_cast<unsigned>(deferred_count_), static_cast<unsigned long>(slot.at / 24));
         } else {
           fr["response"]["skipped"] = true;
-          fr["response"]["message"] = "Enough gestures for this reply; skipped. Keep talking.";
-          Serial.printf("[UTTRYCK] %s skipped (%s)\n", name, deferred_ ? "full" : "no_psram");
+          fr["response"]["message"] = bodyOk ? "Enough gestures for this reply; skipped. Keep talking."
+                                             : "Not a small body-language gesture; skipped. Keep talking.";
+          Serial.printf("[UTTRYCK] %s skipped (%s)\n", name, !bodyOk ? "not_body_language" : deferred_ ? "full" : "no_psram");
         }
         continue;
       }
@@ -1515,7 +1542,9 @@ void GeminiLiveProbe::clearExpressive(bool applyPendingEmotion) {
   expressive_moved_this_turn_ = false;
   if (applyPendingEmotion && deferred_emotion_[0] && !emotion_shown_ms_ && emotion_) emotion_->setEmotion(deferred_emotion_);
   deferred_emotion_[0] = 0;
-  emotion_shown_ms_ = 0;
+  emotion_shown_ms_ = 0; emotion_at_ = 0;
+  audio_received_samples_ = audio_played_samples_ = 0;
+  if (emotion_) emotion_->setTalkOverlay(false);
 }
 
 void GeminiLiveProbe::serviceExpressive() {
@@ -1524,17 +1553,26 @@ void GeminiLiveProbe::serviceExpressive() {
   const bool voice = ExpressivePolicy::voicePlaying(speaking_, audio_prefilling_, M5.Speaker.isPlaying(1));
   if (deferred_emotion_[0]) {
     if (!emotion_shown_ms_) {
-      if (voice && emotion_) { emotion_->setEmotion(deferred_emotion_); emotion_shown_ms_ = now ? now : 1; }
-    } else if (ExpressivePolicy::emotionHoldOver(now - emotion_shown_ms_)) {
+      if (voice && emotion_ && ExpressivePolicy::reached(audio_played_samples_, emotion_at_)) {
+        emotion_->setTalkOverlay(true);  // eyes/LEDs change, the mouth keeps talking
+        emotion_->setEmotion(deferred_emotion_); emotion_shown_ms_ = now ? now : 1;
+      }
+    } else if (ExpressivePolicy::emotionHoldOver(now - emotion_shown_ms_) || !speaking_) {
+      if (emotion_) emotion_->setTalkOverlay(false);
       if (speaking_ && emotion_) emotion_->setEmotion("speaking");
       deferred_emotion_[0] = 0; emotion_shown_ms_ = 0;
     }
   }
   if (!deferred_count_ || !tool_bridge_) return;
   if (ExpressivePolicy::waitExpired(now - deferred_since_ms_)) { clearExpressive(false); return; }
+  if (ExpressivePolicy::tooLate(turn_complete_pending_, audio_received_samples_ - audio_played_samples_)) {
+    Serial.printf("[UTTRYCK] dropped %u motion(s): reply almost over\n", static_cast<unsigned>(deferred_count_));
+    deferred_count_ = 0; return;
+  }
+  DeferredMotion& m = deferred_[0];
+  if (!ExpressivePolicy::reached(audio_played_samples_, m.at)) return;
   if (!ExpressivePolicy::startMotion(voice, tool_bridge_->motionActive(), now - expressive_last_ms_,
                                      !expressive_moved_this_turn_, Personality::get().expressive)) return;
-  DeferredMotion& m = deferred_[0];
   LiveSetupAllocator allocator;
   JsonDocument args(&allocator);
   if (deserializeJson(args, m.args) == DeserializationError::Ok) {

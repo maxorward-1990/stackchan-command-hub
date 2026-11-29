@@ -14,6 +14,8 @@ class EmotionController {
   bool setLedOverride(const String& mode, uint8_t r, uint8_t g, uint8_t b);
   const char* ledOverrideName() const;
   void forceRedraw() { lastFaceMs_ = 0; renderFace(); }
+  // v91: keep the talking mouth (and its frame rate) under an emotion shown while the robot speaks.
+  void setTalkOverlay(bool on) { if (talkOverlay_ != on) { talkOverlay_ = on; lastFaceMs_ = 0; } }
   // v46: re-apply saved personality (brightness/LED/eyes) right after it changes.
   void applyPersonality() { applyBrightness(); forceRedraw(); }
 
@@ -46,6 +48,7 @@ class EmotionController {
   uint32_t sleepStartedMs_ = 0;
   uint16_t frame_ = 0;
   bool sleepDisplayOff_ = false;
+  bool talkOverlay_ = false;
   uint8_t savedDisplayBrightness_ = 127;
 
   static Mode parseMode(const String& emotion, String& normalized);

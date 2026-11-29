@@ -37,8 +37,32 @@ inline bool startMotion(bool voice, bool motorActive, uint32_t sinceLastMs, bool
   return voice && !motorActive && (firstMotion || sinceLastMs >= gapMs(level));
 }
 inline bool emotionHoldOver(uint32_t shownForMs) { return shownForMs >= emotionHoldMs; }
+// Emotions that only mean "back to the talking face" are acknowledged and ignored.
+inline bool emptyEmotion(const char* e) {
+  return e && (!std::strcmp(e, "neutral") || !std::strcmp(e, "speaking") || !std::strcmp(e, "speak") || !std::strcmp(e, "talking"));
+}
+// Only small gestures count as body language; dances, scans and big turns are skipped (explicit requests use the old path).
+inline bool bodyGesture(const char* g) {
+  static constexpr const char* kAllowed[] = {"nod_yes", "nod_once", "shake_no", "curious_tilt", "look_left_small", "look_right_small",
+                                             "look_up", "look_down", "look_at_user", "speaking_micro_motion"};
+  if (!g) return false;
+  for (const char* a : kAllowed) if (!std::strcmp(a, g)) return true;
+  return false;
+}
+inline constexpr float maxBodyYawDeg = 20.0f, maxBodyPitchDeg = 15.0f;
+inline constexpr size_t maxBodySteps = 3;
+inline bool smallHeadMotion(size_t steps, float maxAbsYaw, float maxAbsPitch) {
+  return steps >= 1 && steps <= maxBodySteps && maxAbsYaw <= maxBodyYawDeg && maxAbsPitch <= maxBodyPitchDeg;
+}
+// v91b: a call is due when playback reaches the audio received when the call arrived (its place in the speech).
+inline bool reached(uint32_t playedSamples, uint32_t atSamples) { return playedSamples >= atSamples; }
+// Too little speech left: a new motion would still be moving when the mic should open.
+inline constexpr uint32_t minRemainingSamples = 14400;  // 0.6 s of 24 kHz PCM
+inline bool tooLate(bool turnComplete, uint32_t remainingSamples) { return turnComplete && remainingSamples < minRemainingSamples; }
 inline bool waitExpired(uint32_t waitingMs) { return waitingMs >= maxWaitMs; }
 
+// Shared rules appended after the level text (only when that text is non-empty).
+inline constexpr const char* kTail = " Body language timing: call each gesture or emotion right before the words it belongs to (for example just before saying yes), never before other tools such as search, memory or lookups: run those first, then add body language with the spoken answer. Only small gestures count; little_dance, search_*, center_head, look_left, look_right and stop_motion are never body language. Do not set neutral or speaking; the talking face returns by itself.";
 // Appended to the Live system instruction only when active; nothing is added when off.
 inline const char* instruction(Expressive level, bool gestures, bool emotions) {
   if (level == Expressive::Off || (!gestures && !emotions)) return "";
