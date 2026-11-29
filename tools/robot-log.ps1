@@ -13,7 +13,7 @@ Examples:
   powershell -File tools/robot-log.ps1 capture -Seconds 60          # COM5 by default, 0 = until Ctrl+C
   powershell -File tools/robot-log.ps1 send 'GET /api/status'
   powershell -File tools/robot-log.ps1 send -Seconds 8 'GET /api/runtime' 'help'
-  powershell -File tools/robot-log.ps1 send 'POST /api/emotion {"emotion":"happy"}' -Watch 10   # keep logging 10 s after the answer
+  powershell -File tools/robot-log.ps1 send -CommandFile cmds.txt -Watch 10   # JSON bodies: one command per line, keep logging 10 s after the answers
   powershell -File tools/robot-log.ps1 filter -Extra 'TID|lost_ms'
 
 Only one program can hold the port: disconnect Command Hub (USB) first. Never prints secrets on purpose,
@@ -26,6 +26,7 @@ param(
   [int]$Baud = 115200,
   [int]$Seconds = 0,
   [int]$Watch = 0,
+  [string]$CommandFile = '',
   [string]$File = '',
   [string]$Extra = '',
   [switch]$Filtered
@@ -55,6 +56,8 @@ if ($Mode -eq 'filter') {
   exit 0
 }
 
+# Windows PowerShell 5.1 strips " from native arguments, so JSON bodies go through -CommandFile (one command per line).
+if ($CommandFile) { $Command += @(Get-Content -LiteralPath $CommandFile -Encoding UTF8 | Where-Object { $_.Trim() -and -not $_.StartsWith('#') }) }
 if ($Mode -eq 'send' -and $Command.Count -eq 0) { throw 'send needs at least one command' }
 if ($Seconds -le 0) { $Seconds = if ($Mode -eq 'send') { 10 } elseif ($PSBoundParameters.ContainsKey('Seconds')) { 0 } else { 60 } }
 
