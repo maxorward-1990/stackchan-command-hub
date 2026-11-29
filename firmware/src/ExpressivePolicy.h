@@ -59,6 +59,10 @@ inline bool reached(uint32_t playedSamples, uint32_t atSamples) { return playedS
 // Too little speech left: a new motion would still be moving when the mic should open.
 inline constexpr uint32_t minRemainingSamples = 14400;  // 0.6 s of 24 kHz PCM
 inline bool tooLate(bool turnComplete, uint32_t remainingSamples) { return turnComplete && remainingSamples < minRemainingSamples; }
+// v91c: a reply can end while a body-language motion still moves. Listening must then start as soon as the
+// motor settles; the mic start is otherwise refused once and the conversation never listens again.
+inline bool deferListen(bool continuous, bool ready, bool motorActive) { return continuous && ready && motorActive; }
+inline bool resumeListen(bool waiting, bool continuous, bool ready, bool motorActive) { return waiting && continuous && ready && !motorActive; }
 inline bool waitExpired(uint32_t waitingMs) { return waitingMs >= maxWaitMs; }
 
 // Shared rules appended after the level text (only when that text is non-empty).

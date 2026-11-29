@@ -1544,10 +1544,17 @@ void GeminiLiveProbe::clearExpressive(bool applyPendingEmotion) {
   deferred_emotion_[0] = 0;
   emotion_shown_ms_ = 0; emotion_at_ = 0;
   audio_received_samples_ = audio_played_samples_ = 0;
+  listen_after_motion_ = false;
   if (emotion_) emotion_->setTalkOverlay(false);
 }
 
 void GeminiLiveProbe::serviceExpressive() {
+  if (listen_after_motion_ && tool_bridge_ &&
+      ExpressivePolicy::resumeListen(true, continuous_conversation_, isReady(), tool_bridge_->motionActive())) {
+    listen_after_motion_ = false;
+    Serial.println("[UTTRYCK] motion settled; listening");
+    startRealtimeRecord();
+  } else if (listen_after_motion_ && (!continuous_conversation_ || !isReady())) listen_after_motion_ = false;
   if (!deferred_count_ && !deferred_emotion_[0]) return;
   const uint32_t now = millis();
   const bool voice = ExpressivePolicy::voicePlaying(speaking_, audio_prefilling_, M5.Speaker.isPlaying(1));
@@ -1605,7 +1612,10 @@ void GeminiLiveProbe::finishTurn() {
   turn_silence_tail_.cancel();
   if (end_session_requested_) { disconnect(true, "sleep"); return; }
   resume_conversation_after_text_ = false;
-  if (continuous_conversation_ && isReady()) startRealtimeRecord();
+  if (ExpressivePolicy::deferListen(continuous_conversation_, isReady(), tool_bridge_ && tool_bridge_->motionActive())) {
+    listen_after_motion_ = true;  // v91c: started by serviceExpressive() when the motor settles
+    Serial.println("[UTTRYCK] reply done; listening after motion");
+  } else if (continuous_conversation_ && isReady()) startRealtimeRecord();
   else { warm_idle_ = true; warm_started_ms_ = millis(); if (emotion_) emotion_->setEmotion("neutral"); }
 }
 

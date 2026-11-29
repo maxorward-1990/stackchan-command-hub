@@ -139,6 +139,7 @@ class GeminiLiveProbe {
   uint8_t deferred_count_ = 0;
   uint32_t deferred_since_ms_ = 0, expressive_last_ms_ = 0;
   bool expressive_moved_this_turn_ = false;
+  bool listen_after_motion_ = false;
   char deferred_emotion_[12] = "";
   uint32_t emotion_shown_ms_ = 0, emotion_at_ = 0;
   uint32_t audio_received_samples_ = 0, audio_played_samples_ = 0;  // this turn, for syncing body language

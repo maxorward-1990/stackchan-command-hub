@@ -52,6 +52,8 @@ int main() {
   // Sync to the call's place in the speech, not to the first audio.
   assert(reached(0, 0) && !reached(23999, 24000) && reached(24000, 24000));
   // Nothing new starts in the last 0.6 s of a finished reply.
+  assert(deferListen(true, true, true) && !deferListen(true, true, false) && !deferListen(false, true, true));
+  assert(resumeListen(true, true, true, false) && !resumeListen(true, true, true, true) && !resumeListen(false, true, true, false) && !resumeListen(true, false, true, false));
   assert(tooLate(true, 14399) && !tooLate(true, 14400) && !tooLate(false, 0));
   return 0;
 }
