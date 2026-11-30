@@ -16,9 +16,11 @@ String parse(JsonVariantConst in, Table& t) {
     if (!r.is<JsonObjectConst>()) return "invalid_reaction";
     const int em = r["emotion"].isNull() ? 0 : emotionIndex(r["emotion"] | "");
     const int ge = r["gesture"].isNull() ? 0 : gestureIndex(r["gesture"] | "");
+    const int ti = r["timing"].isNull() ? During : timingIndex(r["timing"] | "");  // v102; absent = as before
     if (em < 0) return "invalid_emotion";
-    if (ge < 0 || !allowed(static_cast<Event>(e), ge)) return "invalid_gesture";
-    t.r[e].emotion = em; t.r[e].gesture = ge;
+    if (ti < 0) return "invalid_timing";
+    if (ge < 0 || !allowed(static_cast<Event>(e), ge, ti)) return "invalid_gesture";
+    t.r[e].emotion = em; t.r[e].gesture = ge; t.r[e].timing = ti;
   }
   return "";
 }
@@ -27,6 +29,7 @@ void write(JsonObject o, const Table& t) {
     JsonObject r = o[kEventKeys[e]].to<JsonObject>();
     r["emotion"] = kEmotions[t.r[e].emotion];
     r["gesture"] = kGestures[t.r[e].gesture];
+    r["timing"] = kTimings[t.r[e].timing];
   }
 }
 }  // namespace

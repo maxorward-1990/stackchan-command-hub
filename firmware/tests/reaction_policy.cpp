@@ -41,5 +41,39 @@ int main() {
   assert(answerMotion(Nod, true, false) == AnswerMotion::ReplaceWaiting);
   assert(answerMotion(Nod, true, true) == AnswerMotion::Skip && answerMotion(Nod, false, true) == AnswerMotion::Skip);
   assert(answerMotion(None, true, true) == AnswerMotion::Queue);  // nothing to add: the waiting heard gesture plays
+  // v102: new events keep the old indices (old /reactions.json files still load) and have timings.
+  assert(eventIndex("heard") == 0 && eventIndex("error") == 5 && eventIndex("follow_up") == FollowUp);
+  assert(eventIndex("answer_yes") == AnswerYes && eventIndex("answer_no") == AnswerNo);
+  assert(timingIndex("during") == During && timingIndex("before") == Before && timingIndex("after") == After && timingIndex("x") < 0);
+  assert(Reaction{}.timing == During);
+  assert(effectiveTiming(Done, Before) == After && effectiveTiming(Error, After) == During && effectiveTiming(Answer, Before) == Before);
+  // Lift: while waiting, at follow-up, after the answer (look up, then listen) - never during speech.
+  assert(allowed(FollowUp, Lift) && allowed(Done, Lift) && allowed(Answer, Lift, After) && allowed(AnswerYes, Lift, After));
+  assert(!allowed(Answer, Lift, During) && !allowed(Answer, Lift, Before) && !allowed(Goodbye, Lift, After) && !allowed(Answer, Nod, TimingCount));
+  assert(deferred(Answer, After) && deferred(Heard, After) && !deferred(Answer, Before) && !deferred(Done, After) && !deferred(Goodbye, After));
+  // follow_up from turn 2, only when set.
+  Reaction fu; assert(heardEvent(1, fu) == Heard);
+  fu.gesture = Lift; assert(heardEvent(0, fu) == Heard && heardEvent(1, fu) == FollowUp);
+  // "before": speech waits for a queued or running motion, at most holdMaxMs.
+  assert(holdSpeech(true, true, false, 0) && holdSpeech(true, false, true, holdMaxMs - 1));
+  assert(!holdSpeech(true, false, false, 0) && !holdSpeech(false, true, true, 0) && !holdSpeech(true, true, true, holdMaxMs));
+  // Yes/no from the first transcribed word.
+  assert(firstWordVerdict("Ja, det stämmer.", false) == Verdict::Yes);
+  assert(firstWordVerdict("  Nej tyvärr", false) == Verdict::No);
+  assert(firstWordVerdict("Nä.", false) == Verdict::No && firstWordVerdict("Absolut!", false) == Verdict::Yes);
+  assert(firstWordVerdict("Yes", false) == Verdict::Pending && firstWordVerdict("Yes", true) == Verdict::Yes);
+  assert(firstWordVerdict("Jag tror det", false) == Verdict::Other && firstWordVerdict("Ja", false) == Verdict::Pending);
+  assert(firstWordVerdict("", false) == Verdict::Pending && firstWordVerdict(nullptr, true) == Verdict::Other);
+  assert(firstWordVerdict("Tyvärr inte", false) == Verdict::No && firstWordVerdict("Självklart.", false) == Verdict::Yes);
+  assert(firstWordVerdict("Antidisestablishmentarianism is", false) == Verdict::Other);
+  Table yt; assert(!wantsVerdict(yt));
+  yt.r[Answer] = Reaction{2, Tilt, During};
+  yt.r[AnswerYes].gesture = Nod; yt.r[AnswerYes].timing = Before;
+  assert(wantsVerdict(yt));
+  Reaction m = answerReaction(yt, Verdict::Yes);
+  assert(m.gesture == Nod && m.timing == Before && m.emotion == 2);  // face from "answer", motion from "answer_yes"
+  m = answerReaction(yt, Verdict::No);
+  assert(m.gesture == Tilt && m.timing == During);                  // "answer_no" empty: plain answer
+  m = answerReaction(yt, Verdict::Other); assert(m.gesture == Tilt);
   return 0;
 }

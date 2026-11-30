@@ -252,7 +252,7 @@ export const robot = {
   savePersonality: (p: Partial<Personality>) => call<{ ok: boolean; personality?: Personality; error?: string }>("/api/personality", p),
   /** v92: conversation reactions (empty = neutral). */
   reactions: () => call<{ ok: boolean; reactions: unknown }>("/api/reactions"),
-  saveReactions: (t: Record<string, { emotion: string; gesture: string }>) => call<{ ok: boolean; reactions?: unknown; error?: string }>("/api/reactions", t),
+  saveReactions: (t: Record<string, { emotion?: string; gesture?: string; timing?: string }>) => call<{ ok: boolean; reactions?: unknown; error?: string }>("/api/reactions", t),
   todos: (body?: { action: "add" | "complete" | "remove" | "clear_done"; text?: string; id?: number }) =>
     call<TodoResponse>("/api/todos", body),
   cameraFrame: () => call<{ ok: boolean; jpeg_base64?: string; jpeg_bytes?: number; error?: string }>("/api/camera/frame", {}),

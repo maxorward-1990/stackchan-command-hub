@@ -7,8 +7,14 @@
 #include <cstring>
 
 namespace ReactionPolicy {
-enum Event : uint8_t { Heard, Thinking, Answer, Done, Goodbye, Error, EventCount };
-constexpr const char* kEventKeys[EventCount] = {"heard", "thinking", "answer", "done", "goodbye", "error"};
+// v102: FollowUp = "heard" in turn 2+ of one conversation; AnswerYes/AnswerNo = the answer's first word is yes/no.
+enum Event : uint8_t { Heard, Thinking, Answer, Done, Goodbye, Error, FollowUp, AnswerYes, AnswerNo, EventCount };
+constexpr const char* kEventKeys[EventCount] = {"heard", "thinking", "answer", "done", "goodbye", "error",
+                                                "follow_up", "answer_yes", "answer_no"};
+// v102: when the reaction runs relative to the robot's speech. During = as before v102; Before = the motion
+// first, speech is held until it settled; After = after the answer has been played, before listening.
+enum Timing : uint8_t { During, Before, After, TimingCount };
+constexpr const char* kTimings[TimingCount] = {"during", "before", "after"};
 // Index 0 = no change. Emotion names are EmotionController names.
 constexpr const char* kEmotions[] = {"none", "neutral", "happy", "thinking", "looking", "found", "error", "listening"};
 constexpr uint8_t kEmotionCount = sizeof(kEmotions) / sizeof(kEmotions[0]);
@@ -18,7 +24,7 @@ constexpr const char* kGestures[GestureCount] = {"none", "nod", "shake", "tilt",
 // ServoGestureController names (Lift is handled by GeminiToolBridge::reactionMotion).
 constexpr const char* kServoNames[GestureCount] = {"", "nod_yes", "shake_no", "curious_tilt", "", "look_left_small", "look_right_small", "look_at_user"};
 
-struct Reaction { uint8_t emotion = 0; uint8_t gesture = None; };
+struct Reaction { uint8_t emotion = 0; uint8_t gesture = None; uint8_t timing = During; };
 struct Table {
   Reaction r[EventCount];
   bool empty() const { for (const auto& x : r) if (x.emotion || x.gesture) return false; return true; }
@@ -37,8 +43,73 @@ inline int find(const char* const* list, uint8_t n, const char* s) {
 inline int emotionIndex(const char* s) { return find(kEmotions, kEmotionCount, s); }
 inline int gestureIndex(const char* s) { return find(kGestures, GestureCount, s); }
 inline int eventIndex(const char* s) { return find(kEventKeys, EventCount, s); }
-// The head may only be lifted while waiting; it is lowered automatically when the answer starts or the turn ends.
-inline bool allowed(Event e, uint8_t gesture) { return gesture < GestureCount && (gesture != Lift || e == Heard || e == Thinking); }
+inline int timingIndex(const char* s) { return find(kTimings, TimingCount, s); }
+// Done is always after the answer and Error has no speech of its own: their timing is fixed.
+inline Timing effectiveTiming(Event e, uint8_t timing) {
+  if (e == Done) return After;
+  if (e == Error || timing >= TimingCount) return During;
+  return static_cast<Timing>(timing);
+}
+// The head may only be lifted while waiting, or after the answer (look up, then listen). It is lowered
+// automatically when the next answer starts or the conversation ends.
+inline bool allowed(Event e, uint8_t gesture, uint8_t timing = During) {
+  if (gesture >= GestureCount || timing >= TimingCount) return false;
+  if (gesture != Lift) return true;
+  if (e == Heard || e == Thinking || e == FollowUp || e == Done) return true;
+  return timing == After && (e == Answer || e == AnswerYes || e == AnswerNo);
+}
+// An "after" reaction of a speech event waits for the end of the answer; Goodbye "after" keeps the pre-v96 path.
+inline bool deferred(Event e, uint8_t timing) {
+  return effectiveTiming(e, timing) == After && e != Done && e != Goodbye && e != Error;
+}
+// Turn 2+ of one conversation uses "follow_up" when the owner set it, else "heard".
+inline Event heardEvent(uint16_t turnsDone, const Reaction& followUp) {
+  return turnsDone > 0 && (followUp.emotion || followUp.gesture) ? FollowUp : Heard;
+}
+// Speech held for a "before" motion is released once the motion settled, or after holdMaxMs.
+inline constexpr uint32_t holdMaxMs = 2500;
+inline bool holdSpeech(bool requested, bool gestureWaiting, bool moving, uint32_t heldMs) {
+  return requested && (gestureWaiting || moving) && heldMs < holdMaxMs;
+}
+// Yes/no answers: the first answer audio waits (at most verdictWaitMs) for the first transcribed word.
+inline constexpr uint32_t verdictWaitMs = 1500;
+enum class Verdict : uint8_t { Pending, Yes, No, Other };
+inline bool isWordChar(unsigned char c) { return c >= 0x80 || (c >= '0' && c <= '9') || ((c | 0x20) >= 'a' && (c | 0x20) <= 'z'); }
+// final = no more text will be waited for (timeout or the turn ended): an unterminated word is classified as is.
+inline Verdict firstWordVerdict(const char* text, bool final) {
+  static constexpr const char* kYes[] = {"ja", "jaa", "japp", "jajamen", "javisst", "jo", "joo", "visst", "absolut", "precis",
+                                         "exakt", "självklart", "definitivt", "korrekt", "stämmer", "yes", "yeah", "yep", "sure",
+                                         "absolutely", "correct", "exactly", "definitely", "indeed", "certainly", "of"};
+  static constexpr const char* kNo[] = {"nej", "nä", "nää", "nix", "nope", "no", "nah", "tyvärr", "icke", "inte", "aldrig",
+                                        "unfortunately", "not", "never"};
+  if (!text) return final ? Verdict::Other : Verdict::Pending;
+  const unsigned char* p = reinterpret_cast<const unsigned char*>(text);
+  while (*p && !isWordChar(*p)) ++p;
+  if (!*p) return final ? Verdict::Other : Verdict::Pending;
+  char word[16]; size_t n = 0;
+  while (*p && isWordChar(*p)) {
+    if (n + 1 >= sizeof(word)) return Verdict::Other;  // long first word: never yes/no
+    word[n++] = static_cast<char>(*p >= 'A' && *p <= 'Z' ? *p + 32 : *p);
+    ++p;
+  }
+  word[n] = 0;
+  if (!*p && !final) return Verdict::Pending;  // the word may continue in the next transcript chunk
+  for (const char* y : kYes) if (!std::strcmp(word, y)) return Verdict::Yes;
+  for (const char* x : kNo) if (!std::strcmp(word, x)) return Verdict::No;
+  return Verdict::Other;
+}
+// The yes/no reaction replaces the plain answer reaction field by field; its timing goes with its gesture.
+inline Reaction answerReaction(const Table& t, Verdict v) {
+  Reaction r = t.r[Answer];
+  if (v != Verdict::Yes && v != Verdict::No) return r;
+  const Reaction& s = t.r[v == Verdict::Yes ? AnswerYes : AnswerNo];
+  if (s.emotion) r.emotion = s.emotion;
+  if (s.gesture) { r.gesture = s.gesture; r.timing = s.timing; }
+  return r;
+}
+inline bool wantsVerdict(const Table& t) {
+  return t.r[AnswerYes].emotion || t.r[AnswerYes].gesture || t.r[AnswerNo].emotion || t.r[AnswerNo].gesture;
+}
 
 // Reactions never run inside robot apps (they own head, face and voice) or diagnostics.
 inline bool active(const Table& t, bool appRunning, bool diagnostic) { return !t.empty() && !appRunning && !diagnostic; }

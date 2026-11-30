@@ -155,6 +155,18 @@ class GeminiLiveProbe {
   bool reaction_moving_ = false;  // a motion started by reactions is (or may be) running
   bool reactionsActive() const;
   void react(uint8_t event);
+  void applyReaction(uint8_t event, const ReactionPolicy::Reaction& r, bool answerReactionMoving);
+  // v102 reaction timing: "after" reactions wait for finishTurn(); "before" holds speech until the motion settled;
+  // yes/no answers hold the first audio until the first transcribed word (bounded).
+  struct DeferredReaction { uint8_t event; ReactionPolicy::Reaction r; };
+  DeferredReaction reaction_after_[3] = {};
+  uint8_t reaction_after_n_ = 0;
+  bool speech_hold_ = false;
+  uint32_t speech_hold_ms_ = 0, answer_wait_ms_ = 0;
+  ReactionPolicy::Verdict answer_verdict_ = ReactionPolicy::Verdict::Pending;
+  uint16_t session_turns_ = 0;  // finished turns in this conversation (follow_up from the second)
+  bool answerVerdictReady();
+  bool speechHeld();
   void resetReactionTurn();
   void serviceReactions();
   bool motion_in_progress_ = false;  // v96: Gemini already has its answer; mic/next tool wait for the motor
