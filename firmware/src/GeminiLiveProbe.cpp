@@ -3,6 +3,7 @@
 #include "TlsAllocator.h"
 #include <esp_task_wdt.h>
 #include "GeminiLiveProbe.h"
+#include "RingLog.h"
 #include "SmartHomePolicy.h"
 #include "DiagnosticMode.h"
 #include "RobotApps.h"
@@ -917,7 +918,7 @@ bool GeminiLiveProbe::requestConversationStart() {
   if (emotion_) emotion_->setEmotion("listening"); // v48: wake LCD straight into listening
   last_activity_ms_ = millis();
   bool cold = !isReady();
-  Serial.printf("[START] mode=%s\n", cold ? "buffered" : "warm");
+  RingLog::note("[START] mode=%s\n", cold ? "buffered" : "warm");
   if (cold && !connect()) { disconnect(true, "error"); return false; }
   startRealtimeRecord();
   if (!cold) pending_start_recording_ = false;
@@ -930,7 +931,7 @@ void GeminiLiveProbe::requestInterrupt(const char* source) {
   discard_audio_ = true;
   interrupt_pending_ = true;
   M5.Speaker.stop(1);
-  Serial.printf("GeminiLive: touch interrupted; reconnecting for speech source=%s\n", source ? source : "?");
+  RingLog::note("GeminiLive: touch interrupted; reconnecting for speech source=%s\n", source ? source : "?");
 }
 
 bool GeminiLiveProbe::pollTouchInterrupt() {
@@ -950,19 +951,19 @@ void GeminiLiveProbe::trackSpeechTouch(bool pressed) {
   if (pressed && !wasDown) { auto d = M5.Touch.getDetail(); speech_touch_x_ = d.x; speech_touch_y_ = d.y; }
   switch (e) {
     case E::Blip:
-      if (mayInterrupt) Serial.printf("[TOUCH] ignored screen blip ms=%lu x=%d y=%d\n",
+      if (mayInterrupt) RingLog::note("[TOUCH] ignored screen blip ms=%lu x=%d y=%d\n",
                                       static_cast<unsigned long>(speech_touch_.lastPressMs), speech_touch_x_, speech_touch_y_);
       break;
     case E::Begin:
       interrupt_touch_consumed_ = true;
       discard_audio_ = true;
       M5.Speaker.stop(1);
-      Serial.printf("[TOUCH] screen x=%d y=%d while speaking: silenced (release = listen, hold %lu ms = end)\n",
+      RingLog::note("[TOUCH] screen x=%d y=%d while speaking: silenced (release = listen, hold %lu ms = end)\n",
                     speech_touch_x_, speech_touch_y_, static_cast<unsigned long>(TalkTouchPolicy::kEndHoldMs));
       break;
     case E::Released:
       interrupt_pending_ = true;
-      Serial.printf("GeminiLive: touch interrupted; reconnecting for speech source=screen held_ms=%lu\n",
+      RingLog::note("GeminiLive: touch interrupted; reconnecting for speech source=screen held_ms=%lu\n",
                     static_cast<unsigned long>(speech_touch_.lastPressMs));
       break;
     case E::Held:
@@ -1343,7 +1344,7 @@ void GeminiLiveProbe::processWsEvent(WStype_t type, uint8_t* payload, size_t len
       self_->ws_run_ = false;
       if (self_->emotion_) self_->emotion_->setEmotion(should_sleep ? "sleep" : self_->intentional_disconnect_emotion_.c_str());
       if (should_sleep) {  // v99 (task 14): a dropped conversation is shown and logged, never a silent sleep
-        Serial.printf("[LIVE] dropped while active internal_free=%u internal_largest=%u dma_largest=%u\n",
+        RingLog::note("[LIVE] dropped while active internal_free=%u internal_largest=%u dma_largest=%u\n",
                       static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
                       static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
                       static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)));

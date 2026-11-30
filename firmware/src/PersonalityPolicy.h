@@ -34,6 +34,7 @@ struct Settings {
   uint16_t wakeThresholdMilli = WakeWordPolicy::kDefaultThresholdMilli;
   bool wakeNearMissLog = false;  // v97: diagnostic shadow WakeNet at 0.40 (extra CPU/PSRAM while on)
   bool searchParallelConnect = true;  // v97: reconnect Live while the web search runs
+  bool sdLog = true;                  // v100: key events to the SD ring log (/api/log) when a card is present
   uint8_t startBacklogSpeed = ConversationStartPolicy::defaultBacklogSpeed;  // v97: x real time
   Led led[StateCount];
   uint32_t eye[StateCount] = {kNoColor, kNoColor, kNoColor, kNoColor, kNoColor, kNoColor, kNoColor};

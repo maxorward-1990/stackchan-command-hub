@@ -32,6 +32,7 @@
 #include <mbedtls/sha256.h>
 #include <math.h>
 #include "ResetReasonPolicy.h"
+#include "RingLog.h"
 
 extern volatile bool g_voice_toggle_requested;
 
@@ -364,6 +365,17 @@ void WebConfigServer::registerRoutes() {
     const String body = readBody();
     if (body.length() > 6000 || deserializeJson(in, body)) { out["ok"] = false; out["error"] = "invalid_robotapps_request"; sendJson(400, out); return; }
     sendJson(RobotApps::handle(in.as<JsonVariantConst>(), out), out);
+  });
+  // v100 (task 13): SD key-event ring log; GET = last 60 lines, POST {"lines":N} or {"clear":true}.
+  on("/api/log", HTTP_GET, [this]() {
+    if (!requireAuth()) return;
+    JsonDocument in, out; sendJson(RingLog::handle(in, out), out);
+  });
+  on("/api/log", HTTP_POST, [this]() {
+    if (!requireAuth()) return;
+    JsonDocument in, out;
+    if (readBody().length() > 128 || deserializeJson(in, readBody())) { out["ok"] = false; out["error"] = "invalid_log_request"; sendJson(400, out); return; }
+    sendJson(RingLog::handle(in, out), out);
   });
   on("/api/photos", HTTP_GET, [this]() {
     if (!requireAuth()) return;

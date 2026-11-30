@@ -51,6 +51,7 @@ SelectedStorage storage;
 #include "CameraCapture.h"
 #include "CameraStream.h"
 #include "ResetReasonPolicy.h"
+#include "RingLog.h"
 
 GeminiLiveProbe gemini;
 MemoryStore memory(storage);
@@ -290,6 +291,7 @@ void setup() {
   bool sd_ok = SD.begin(GPIO_NUM_4, SPI, 25000000);
   Serial.printf("Firmware: %s\n", kFirmwareVersion);
   Serial.printf("SD status: %s\n", sd_ok ? "ok (extra space: photos, app import)" : "missing");
+  RingLog::begin(sd_ok);  // v100 (task 13): key events on SD when a card is present
   // v87: settings, memory and apps always live in internal LittleFS; an SD card is only extra space.
   // (Before v87 a card at boot replaced all storage, so Wi-Fi and keys seemed lost.)
   bool storage_ok = false, sd_storage = false;
@@ -418,7 +420,8 @@ static bool g_serial_search_pending = false;
 static void serialHelp() {
   {  // v90: repeated here, late in boot, so it survives the USB serial reconnect after a crash
     const int rr = static_cast<int>(esp_reset_reason());
-    Serial.printf("[BOOT] senaste omstart: %s (%d)%s\n", ResetReasonPolicy::name(rr), rr, ResetReasonPolicy::unexpected(rr) ? " – OVÄNTAD" : "");
+    RingLog::note("[BOOT] senaste omstart: %s (%d)%s firmware=%s\n", ResetReasonPolicy::name(rr), rr,
+                  ResetReasonPolicy::unexpected(rr) ? " – OVÄNTAD" : "", kFirmwareVersion);
   }
   Serial.println("CMD: help | status | mic | search <fraga> | say <text> | listen | stop | api [#id] GET|POST /api/... [json]  ([TID]-rader = svarstider i ms)");
 }
@@ -629,6 +632,7 @@ void loop() {
   PerfMonitor::loopStart();
   uint32_t loopStarted = micros();
   M5StackChan.update();
+  RingLog::loop();  // v100: SD shares SPI with the LCD, so only the main loop writes
 
   uint32_t now = millis();
   if (M5.BtnPWR.isPressed()) {
@@ -714,7 +718,7 @@ void loop() {
     if (down && !headDown) { headSince = millis(); headPeak = 0; headDuringSpeech = false; }
     if (down) { for (uint8_t v : in) if (v > headPeak) headPeak = v; if (speaking) headDuringSpeech = true; }
     if (!down && headDown && headDuringSpeech)
-      Serial.printf("[TOUCH] head ignored while speaking ms=%lu peak_intensity=%u\n",
+      RingLog::note("[TOUCH] head ignored while speaking ms=%lu peak_intensity=%u\n",
                     static_cast<unsigned long>(millis() - headSince), headPeak);
     headDown = down;
     if (speaking) touched = false;
@@ -851,7 +855,7 @@ void loop() {
       DeskApp::stopFullscreen(); FocusApp::leaveFullscreen();
       woke = true; touched = true;
       emotion.setEmotion("listening");
-      Serial.println("[WAKE] starting conversation (same path as display tap)");
+      RingLog::note("[WAKE] starting conversation (same path as display tap)\n");
     }
   }
   if (TouchMenu::active()) touched = false;

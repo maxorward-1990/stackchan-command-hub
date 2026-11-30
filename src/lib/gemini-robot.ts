@@ -130,7 +130,7 @@ export interface Personality {
   proximity_control?: boolean; proximity_threshold?: number;
   proximity_threshold_min?: number;
   wake_min_peak?: number; wake_threshold_milli?: number;
-  start_backlog_speed?: number; search_parallel_connect?: boolean; wake_near_miss_log?: boolean;
+  start_backlog_speed?: number; search_parallel_connect?: boolean; wake_near_miss_log?: boolean; sd_log?: boolean;
   led: Record<PersonalityState, LedSetting>; eye: Record<PersonalityState, string>;
 }
 export interface TodoItem { id: number; text: string; done: boolean }
@@ -216,6 +216,9 @@ export const robot = {
     return call("/api/led", { mode, r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 });
   },
   dialogues: () => call<{ dialogues_preview?: string; note?: string }>("/api/memory/dialogues"),
+  /** v100: SD ring log of key events (wake, touch interrupts, resets); needs an SD card. */
+  ringLog: (body?: { lines?: number; clear?: boolean }) =>
+    call<{ ok: boolean; sd?: boolean; enabled?: boolean; boot?: number; log?: string; file_bytes?: number; cleared?: boolean; error?: string }>("/api/log", body),
   searchTest: (query: string) => call("/api/search/test", { query }),
   saveTuyaKeys: (clientId: string, clientSecret: string) =>
     call<{ ok?: boolean; tuya_client_id?: string; tuya_client_secret?: string; error?: string }>("/api/secrets", { tuya_client_id: clientId.trim(), tuya_client_secret: clientSecret.trim() }),
