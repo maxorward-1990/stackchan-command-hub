@@ -9,7 +9,6 @@ extern "C" {
 #include "model_path.h"
 #include "esp_wn_iface.h"
 #include "esp_wn_models.h"
-#include "RingLog.h"
 }
 
 namespace WakeWord {
@@ -102,7 +101,7 @@ bool load() {
   }
   unload();
   failMs = millis() | 1;
-  RingLog::note("[WAKE] model/buffer allocation failed (retry after 30s)\n");
+  Serial.println("[WAKE] model/buffer allocation failed (retry after 30s)");
   memoryLog("create_failed");
   return false;
 }
@@ -163,7 +162,7 @@ bool loop(bool mayListen) {
       for (int i = 0; i < chunk; ++i) { int v = abs(pcm[i]); if (v > peak) peak = v; }
       uint32_t d0 = millis();
       release();
-      RingLog::note("[WAKE] detected word=%s threshold=%.3f detect_us=%lu peak=%d listened_ms=%lu release_ms=%lu\n",
+      Serial.printf("[WAKE] detected word=%s threshold=%.3f detect_us=%lu peak=%d listened_ms=%lu release_ms=%lu\n",
                     wn->get_word_name(wnData, 1), wn->get_det_threshold(wnData, 1), static_cast<unsigned long>(detectUs), peak,
                     static_cast<unsigned long>(d0 - startedMs), static_cast<unsigned long>(millis() - d0));
       stop(); // free active model before caller starts Gemini TLS
@@ -173,7 +172,7 @@ bool loop(bool mayListen) {
       lastNearMissMs = millis() | 1;
       int peak = 0;
       for (int i = 0; i < chunk; ++i) { int v = abs(pcm[i]); if (v > peak) peak = v; }
-      RingLog::note("[WAKE] near-miss shadow=%.3f threshold=%.3f peak=%d count=%lu listened_ms=%lu\n",
+      Serial.printf("[WAKE] near-miss shadow=%.3f threshold=%.3f peak=%d count=%lu listened_ms=%lu\n",
                     wn->get_det_threshold(shadow, 1), wn->get_det_threshold(wnData, 1), peak,
                     static_cast<unsigned long>(++nearMisses), static_cast<unsigned long>(millis() - startedMs));
     }
