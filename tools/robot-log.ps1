@@ -2,7 +2,7 @@
 Robot USB console tool (StackChan Gemini firmware).
 
   capture: read the robot's USB serial console and save it to a timestamped file
-           in $env:TEMP\stackchan-logs (DTR/RTS stay off so opening the port does not reset the robot).
+           in $env:TEMP\stackchan-logs (DTR on/RTS off so opening the port never resets the robot).
   send:    send commands (same line protocol as Command Hub WebSerial), print every line the robot
            writes meanwhile and stop after the last "API #id" answer or -Seconds. "GET /api/x" and
            "POST /api/x {json}" are wrapped as "api #cN ..."; other text (e.g. "help") is sent as is.
@@ -63,7 +63,10 @@ if ($Seconds -le 0) { $Seconds = if ($Mode -eq 'send') { 10 } elseif ($PSBoundPa
 
 $out = Join-Path $LogDir ("robot-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $sp = New-Object System.IO.Ports.SerialPort $Port, $Baud, 'None', 8, 'One'
-$sp.DtrEnable = $false
+# ESP32-S3 USB-Serial-JTAG resets on RTS=1/DTR=0. Windows may keep the line state of the previous program
+# (Chrome leaves DTR=1/RTS=1); opening with both off could drop DTR before RTS and reboot the robot.
+# DTR=1/RTS=0 is reachable from every state without passing RTS=1/DTR=0, and closing then gives 0/0.
+$sp.DtrEnable = $true
 $sp.RtsEnable = $false
 $sp.Encoding = New-Object System.Text.UTF8Encoding($false)
 $sp.ReadTimeout = 300

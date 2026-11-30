@@ -2,7 +2,7 @@
 // Frees the shared USB console first; verifies the file's MD5 before writing.
 import { ESPLoader, Transport } from "esptool-js";
 import CryptoJS from "crypto-js";
-import { disconnectSerial } from "./web-serial";
+import { disconnectSerial, lastSerialPort } from "./web-serial";
 import { flashPlan, type Release } from "./firmware-releases";
 import { firmwareUrl } from "./asset-url";
 
@@ -22,8 +22,10 @@ export async function flashRelease(r: Release, onLog: (m: string) => void, onPro
     onLog(`Fil OK (${(data.length / 1024).toFixed(0)} kB, MD5 stämmer) → 0x${img.address.toString(16)}.`);
     files.push({ data, address: img.address });
   }
+  // Reuse the port already picked for the USB console; ask only when none was picked in this tab.
+  const known = lastSerialPort() as unknown as SerialPort | null;
   await disconnectSerial();
-  const port = await serial.requestPort();
+  const port = known ?? await serial.requestPort();
   const transport = new Transport(port, false);
   const terminal = { clean() {}, writeLine: (s: string) => onLog(s), write: (s: string) => { if (s.trim()) onLog(s); } };
   const loader = new ESPLoader({ transport, baudrate: 921600, romBaudrate: 115200, terminal });

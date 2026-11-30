@@ -22,6 +22,9 @@ const subs = new Set<() => void>();
 const set = (p: Partial<State>) => { state = { ...state, ...p }; subs.forEach((f) => f()); };
 
 let port: SerialPortLike | null = null;
+let lastPort: SerialPortLike | null = null;
+/** The port the user last picked (kept after disconnect) so the flasher can reuse it without a new port dialog. */
+export const lastSerialPort = () => lastPort;
 let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 let closing = false;
 let partial = "";
@@ -72,7 +75,7 @@ export async function connectSerial() {
     const p = await serial.requestPort();
     await p.open({ baudRate: 115200, bufferSize: 16384 });
     await releaseResetLines(p);
-    closing = false; port = p; set({ connected: true });
+    closing = false; port = p; lastPort = p; set({ connected: true });
     const decoder = new TextDecoder();
     void (async () => {
       while (p.readable && !closing) {
