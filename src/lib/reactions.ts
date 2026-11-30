@@ -1,6 +1,6 @@
 /** v92: owner-defined conversation reactions, same names and rules as firmware/src/ReactionPolicy.h. */
 export const REACTION_EVENTS = [
-  ["heard", "Har hört frågan", "När Gemini börjar svara eller du tryckt klart."],
+  ["heard", "Har hört frågan", "När du tryckt klart, annars när svaret är på väg (först då stängs mikrofonen). Välj \"Först – rösten väntar\" för att nicka innan den pratar."],
   ["follow_up", "Har hört en följdfråga", "Samma som ovan, men från andra frågan i samma samtal. Tom = som \"Har hört frågan\"."],
   ["thinking", "Tänker / väntar", "Inget ljud ännu efter 0,6 s, eller medan den söker och slår upp."],
   ["answer", "Börjar svara", "När rösten faktiskt hörs. Ett upplyft huvud sänks alltid här."],
@@ -23,7 +23,7 @@ export const REACTION_GESTURES = [
 export type ReactionGesture = (typeof REACTION_GESTURES)[number][0];
 /** v102: when the reaction runs relative to the robot's speech (ReactionPolicy::Timing). */
 export const REACTION_TIMINGS = [
-  ["before", "Före talet"], ["during", "Under talet"], ["after", "Efter svaret"],
+  ["during", "Direkt"], ["before", "Först – rösten väntar"], ["after", "Efter svaret"],
 ] as const;
 export type ReactionTiming = (typeof REACTION_TIMINGS)[number][0];
 /** Events whose timing is fixed by the firmware (done = always after the answer, error has no speech). */
@@ -56,6 +56,15 @@ export const STANDARD_REACTIONS = (): ReactionTable => ({
   error: { emotion: "error", gesture: "shake", timing: "during" },
 });
 
+/** The owner's choreography: nod first, think until the answer, happy face while answering. */
+export const NOD_THINK_ANSWER = (): ReactionTable => ({
+  ...EMPTY_REACTIONS(),
+  heard: { emotion: "thinking", gesture: "nod", timing: "before" },
+  thinking: { emotion: "thinking", gesture: "none", timing: "during" },
+  answer: { emotion: "happy", gesture: "none", timing: "during" },
+  goodbye: { emotion: "happy", gesture: "nod", timing: "during" },
+  error: { emotion: "error", gesture: "shake", timing: "during" },
+});
 /** Reads the robot's table; unknown or invalid entries become "no change". */
 export function normalizeReactions(raw: unknown): ReactionTable {
   const out = EMPTY_REACTIONS();
@@ -82,4 +91,45 @@ export function reactionsForRobot(t: ReactionTable, v102: boolean): Record<strin
     out[e] = v102 ? r : { emotion: r.emotion, gesture: r.gesture };
   }
   return out;
+}
+
+/** Plain-Swedish label of a face/gesture ("visar Glad min och nickar"). */
+const emotionLabel = (e: ReactionEmotion) => REACTION_EMOTIONS.find(([k]) => k === e)?.[1] ?? e;
+const gestureLabel = (g: ReactionGesture) => REACTION_GESTURES.find(([k]) => k === g)?.[1] ?? g;
+export function describeReaction(r: Pick<Reaction, "emotion" | "gesture">): string {
+  const parts: string[] = [];
+  if (r.emotion !== "none") parts.push(`min: ${emotionLabel(r.emotion)}`);
+  if (r.gesture !== "none") parts.push(`rörelse: ${gestureLabel(r.gesture).toLowerCase()}`);
+  return parts.join(", ");
+}
+const empty = (r: Reaction) => r.emotion === "none" && r.gesture === "none";
+
+export type ConversationStep = { when: string; does: string[]; fixed?: boolean };
+/**
+ * The order a v102 robot actually runs a conversation turn in, for the "how it plays out" preview.
+ * Mirrors GeminiLiveProbe: a "before" reaction holds the voice, an "after" reaction moves to the end of the answer,
+ * the listening face always returns when the microphone opens, and a face stays until the next face.
+ */
+export function conversationSteps(t: ReactionTable, v102 = true): ConversationStep[] {
+  const timing = (e: ReactionEvent) => (v102 ? t[e].timing : "during");
+  const waitLine = (e: ReactionEvent) => (v102 && timing(e) === "before" && t[e].gesture !== "none" ? " – rösten väntar tills rörelsen är klar" : "");
+  const later: string[] = [];
+  const now = (e: ReactionEvent, prefix = "") => {
+    if (empty(t[e])) return [];
+    const line = `${prefix}${describeReaction(t[e])}`;
+    if (timing(e) === "after" && e !== "done") { later.push(`${line} (flyttad hit: "efter svaret")`); return []; }
+    return [line + waitLine(e)];
+  };
+  const steps: ConversationStep[] = [{ when: "Lyssnar på dig", does: ["Blå lyssnarmin med öron (alltid, rörs aldrig – mikrofonen är på)"], fixed: true }];
+  const heard = now("heard");
+  if (v102 && !empty(t.follow_up)) heard.push(...now("follow_up", "Från andra frågan i samtalet i stället: "));
+  steps.push({ when: "Du har pratat klart", does: heard });
+  steps.push({ when: "Inget svar efter 0,6 s, eller medan den söker", does: now("thinking") });
+  const answer = now("answer");
+  if (v102 && !empty(t.answer_yes)) answer.push(...now("answer_yes", "Om svaret börjar med ja: "));
+  if (v102 && !empty(t.answer_no)) answer.push(...now("answer_no", "Om svaret börjar med nej: "));
+  steps.push({ when: "Rösten börjar svara", does: answer });
+  steps.push({ when: "Svaret är uppläst", does: [...later, ...now("done")] });
+  steps.push({ when: "Lyssnar igen", does: ["Blå lyssnarmin tar över när rörelserna är klara"], fixed: true });
+  return steps;
 }
