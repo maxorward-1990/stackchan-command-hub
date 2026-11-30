@@ -218,9 +218,9 @@ export const robot = {
   },
   dialogues: () => call<{ dialogues_preview?: string; note?: string }>("/api/memory/dialogues"),
   /** Clears the dialogue memory sent to Gemini: the robot summarizes it with Gemini, then moves its active-memory marker
-   *  (the SD transcript is kept; nothing is cleared if the summary fails; 409 active_context_empty = already empty). */
+   *  (flash-lite: gemini-flash-latest hit the firmware's 30 s read timeout, error gemini_http_-11; the transcript is kept; nothing is cleared if the summary fails; 409 active_context_empty = already empty). */
   clearConversationMemory: () =>
-    call<{ ok: boolean; message?: string; error?: string }>("/api/memory/summarize", {}, 60000),
+    call<{ ok: boolean; message?: string; error?: string }>("/api/memory/summarize", { model: "gemini-flash-lite-latest" }, 60000),
   /** v100: SD ring log of key events (wake, touch interrupts, resets); needs an SD card. */
   ringLog: (body?: { lines?: number; clear?: boolean }) =>
     call<{ ok: boolean; sd?: boolean; enabled?: boolean; boot?: number; log?: string; file_bytes?: number; cleared?: boolean; error?: string }>("/api/log", body),
