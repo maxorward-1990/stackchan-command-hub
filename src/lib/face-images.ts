@@ -9,7 +9,7 @@ export type FaceKey = (typeof FACE_KEYS)[number];
 export type ProfileFaces = Partial<Record<FaceKey, string>>;
 export const FACE_LABELS: Record<FaceKey, string> = {
   neutral: "Neutral", listening: "Lyssnar", thinking: "Tänker", looking: "Tittar (kamera)", speaking: "Pratar",
-  happy: "Glad", found: "Hittade", angry: "Arg", error: "Fel / förvirrad", sleep: "Sover (sovskärm)",
+  happy: "Glad", found: "Nöjd", angry: "Arg", error: "Förvirrad", sleep: "Sover (sovskärm)",
 };
 export const FACE_MAX_BYTES = 40960;
 /** Largest base64 text whose decoded JPEG still fits FACE_MAX_BYTES. */
