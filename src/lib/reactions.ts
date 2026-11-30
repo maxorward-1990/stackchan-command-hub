@@ -1,14 +1,14 @@
 /** v92: owner-defined conversation reactions, same names and rules as firmware/src/ReactionPolicy.h. */
 export const REACTION_EVENTS = [
-  ["heard", "Har hört frågan", "När du tryckt klart, annars när svaret är på väg (först då stängs mikrofonen). Välj \"Först – rösten väntar\" för att nicka innan den pratar."],
-  ["follow_up", "Har hört en följdfråga", "Samma som ovan, men från andra frågan i samma samtal. Tom = som \"Har hört frågan\"."],
-  ["thinking", "Tänker / väntar", "Inget ljud ännu efter 0,6 s, eller medan den söker och slår upp."],
-  ["answer", "Börjar svara", "När rösten faktiskt hörs. Ett upplyft huvud sänks alltid här."],
-  ["answer_yes", "Svarar ja", "Svaret börjar med ja/absolut/visst… Ersätter \"Börjar svara\" (min och rörelse var för sig). Rösten väntar högst 1,5 s på första ordet."],
-  ["answer_no", "Svarar nej", "Svaret börjar med nej/nä/tyvärr… Ersätter \"Börjar svara\" på samma sätt."],
-  ["done", "Svaret klart", "Innan den lyssnar igen. Den lyssnar först när rörelsen är klar."],
-  ["goodbye", "Avslutar", "När du bett den sluta lyssna, efter sista meningen."],
-  ["error", "Fel / fastnat", "När samtalet bryts av ett fel eller en timeout."],
+  ["heard", "Har hört frågan", "Du har pratat klart. Utan tryck märker roboten det först när svaret är på väg – välj \"Först – rösten väntar\" om rörelsen ska hinna före rösten."],
+  ["follow_up", "Har hört en följdfråga", "Samma ögonblick, men från andra frågan i samma samtal. Lämna tomt så gäller raden ovan."],
+  ["thinking", "Tänker", "Svaret dröjer mer än 0,6 s, eller den söker på nätet."],
+  ["answer", "Börjar svara", "Rösten börjar höras. Gäller alla svar, utom när raden \"svaret börjar med ja/nej\" nedan passar."],
+  ["answer_yes", "…och svaret börjar med ja", "Ja, absolut, visst … Det du väljer här används i stället för raden ovan; det du lämnar på \"Ingen\" tas från raden ovan. Rösten väntar högst 1,5 s på första ordet."],
+  ["answer_no", "…och svaret börjar med nej", "Nej, nä, tyvärr … Fungerar som ja-raden."],
+  ["done", "Svaret är klart", "Svaret är uppläst. Sedan börjar den lyssna (blå lyssnarmin) när rörelsen är klar."],
+  ["goodbye", "Säger hejdå", "Du har bett den sluta. Mikrofonen är redan av. Efter hejdå-meningen går huvudet till mitten och den visar sovminen (tryck för att väcka)."],
+  ["error", "Något går fel", "Samtalet bryts av ett fel. Efteråt visas felminen."],
 ] as const;
 export type ReactionEvent = (typeof REACTION_EVENTS)[number][0];
 export const REACTION_EMOTIONS = [
@@ -18,7 +18,7 @@ export const REACTION_EMOTIONS = [
 export type ReactionEmotion = (typeof REACTION_EMOTIONS)[number][0];
 export const REACTION_GESTURES = [
   ["none", "Ingen rörelse"], ["nod", "Nicka"], ["shake", "Skaka på huvudet"], ["tilt", "Luta nyfiket"],
-  ["lift", "Titta upp lite (tills den svarar)"], ["look_left", "Titta lite vänster"], ["look_right", "Titta lite höger"], ["center", "Titta rakt fram"],
+  ["lift", "Titta upp lite (sänks när den pratar igen)"], ["look_left", "Titta lite vänster"], ["look_right", "Titta lite höger"], ["center", "Titta rakt fram"],
 ] as const;
 export type ReactionGesture = (typeof REACTION_GESTURES)[number][0];
 /** v102: when the reaction runs relative to the robot's speech (ReactionPolicy::Timing). */
@@ -131,5 +131,8 @@ export function conversationSteps(t: ReactionTable, v102 = true): ConversationSt
   steps.push({ when: "Rösten börjar svara", does: answer });
   steps.push({ when: "Svaret är uppläst", does: [...later, ...now("done")] });
   steps.push({ when: "Lyssnar igen", does: ["Blå lyssnarmin tar över när rörelserna är klara"], fixed: true });
+  const g = t.goodbye, gt = timing("goodbye");
+  const bye = empty(g) ? [] : [`${describeReaction(g)}${gt === "before" && g.gesture !== "none" ? " – sedan hejdå-meningen" : gt === "after" ? " – efter hejdå-meningen" : " – medan den säger hejdå"}`];
+  steps.push({ when: "När du säger hejdå (i stället för 5–6)", does: [...bye, "Huvudet till mitten, sovmin"] });
   return steps;
 }

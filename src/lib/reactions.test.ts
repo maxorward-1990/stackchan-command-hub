@@ -59,7 +59,7 @@ describe("conversation preview", async () => {
     t.answer = { emotion: "happy", gesture: "none", timing: "during" };
     t.answer_no = { emotion: "none", gesture: "lift", timing: "after" };
     const s = conversationSteps(t);
-    expect(s.map((x) => x.when)).toEqual(["Lyssnar på dig", "Du har pratat klart", "Inget svar efter 0,6 s, eller medan den söker", "Rösten börjar svara", "Svaret är uppläst", "Lyssnar igen"]);
+    expect(s.map((x) => x.when)).toEqual(["Lyssnar på dig", "Du har pratat klart", "Inget svar efter 0,6 s, eller medan den söker", "Rösten börjar svara", "Svaret är uppläst", "Lyssnar igen", "När du säger hejdå (i stället för 5–6)"]);
     expect(s[1]?.does[0]).toBe("min: Tänker, rörelse: nicka – rösten väntar tills rörelsen är klar");
     expect(s[3]?.does).toEqual(["min: Glad"]);
     expect(s[4]?.does[0]).toContain("Om svaret börjar med nej: rörelse: titta upp lite");

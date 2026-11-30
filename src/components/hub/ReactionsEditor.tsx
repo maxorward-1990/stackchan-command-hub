@@ -54,9 +54,9 @@ export function ReactionsEditor() {
       <div className="space-y-3">
         <div className="divide-y">
           {events.map(([e, label, hint]) => (
-            <div key={e} className="space-y-2 py-3">
+            <div key={e} className={`space-y-2 py-3 ${e === "answer_yes" || e === "answer_no" ? "ml-6 border-l-2 pl-4" : ""}`}>
               <div>
-                <p className="text-sm font-medium">Om: {label.toLowerCase()}</p>
+                <p className="text-sm font-medium">{e === "answer_yes" || e === "answer_no" ? label : `Om: ${label.toLowerCase()}`}</p>
                 <p className="text-xs text-muted-foreground">{hint}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -103,7 +103,7 @@ export function ReactionsEditor() {
             </li>
           ))}
         </ol>
-        <p className="mt-3 text-xs text-muted-foreground">"Avslutar" och "Fel / fastnat" körs bara när samtalet tar slut.</p>
+        <p className="mt-3 text-xs text-muted-foreground">En min ligger kvar tills nästa min visas. Rörelser sker aldrig när mikrofonen är på.</p>
       </aside>
     </CardContent>
   </Card>;
