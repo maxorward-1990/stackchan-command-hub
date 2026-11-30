@@ -22,6 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
+  { id: "v99", experimental: true, version: "custom-v99", file: "/firmware/v99-app.bin", md5: "911e3d0ea89955771c54b256ab36a466", size: 3187472, kind: "app", date: "2026-11-30",
+    parts: [
+      { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
+      { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
+    ],
+    notes: ["Wikipedia/Commons stänger Live först (inget esp-aes-minnesfel)", "bildsök→visa i upp till 3 steg", "parallell sökning kräver DMA-minne", "tappad anslutning visar \"Anslutningen bröts\"", "Byggd av GitHub från commit 4c6ce2b", "v84 är fortfarande rekommenderad tills v99 testats på roboten"] },
   { id: "v98", experimental: true, version: "custom-v98", file: "/firmware/v98-app.bin", md5: "0c2f2bdec2c61478ff20c5ab889da872", size: 3184944, kind: "app", date: "2026-11-30",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
