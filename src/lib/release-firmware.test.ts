@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 // @ts-expect-error plain ESM tool without types
-import { addRelease } from "../../tools/release-firmware.mjs";
+import { addRelease, alreadyReleased } from "../../tools/release-firmware.mjs";
 
 const source = readFileSync("src/lib/firmware-releases.ts", "utf8");
 const build = {
@@ -30,6 +30,17 @@ describe("release-firmware", () => {
     const { source: out } = addRelease(source, build, [], true, "2026-11-27");
     expect(out).toContain('export const RECOMMENDED_ID = "v999";');
     expect(out).not.toContain('{ id: "v999", experimental');
+  });
+  it("promotes an already released experimental image when asked to recommend it", () => {
+    const exp = addRelease(source, build, [], false, "2026-11-30").source;
+    expect(alreadyReleased(exp, build.md5, false)).toBe(true);
+    expect(alreadyReleased(exp, build.md5, true)).toBe(false);
+    expect(alreadyReleased(exp, "f".repeat(32), false)).toBe(false);
+    const rec = addRelease(exp, build, ["Rekommenderad"], true, "2026-11-30").source;
+    expect(rec).toContain('export const RECOMMENDED_ID = "v999";');
+    expect(rec.split('{ id: "v999",').length - 1).toBe(1);
+    expect(rec).not.toContain('{ id: "v999", experimental');
+    expect(alreadyReleased(rec, build.md5, true)).toBe(true);
   });
   it("refuses duplicates, wrong addresses and bad checksums", () => {
     expect(() => addRelease(source, { ...build, version: "custom-v80" }, [], false, "x")).toThrow();

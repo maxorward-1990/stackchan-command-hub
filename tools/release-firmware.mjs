@@ -45,6 +45,16 @@ export function addRelease(source, build, notes, recommend, date) {
   return { id, source: out };
 }
 
+// True when this exact image is already in the Firmware tab and there is nothing to change. An
+// experimental entry asked to become the recommendation is not "already released": addRelease
+// promotes it (same image, recommended entry, RECOMMENDED_ID moved).
+export function alreadyReleased(source, md5, recommend) {
+  const at = md5 ? source.indexOf(`md5: "${md5}"`) : -1;
+  if (at < 0) return false;
+  const entry = source.slice(source.lastIndexOf("{ id: ", at), at);
+  return !(recommend && entry.includes("experimental: true"));
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [jsonPath, binPath, notesArg = "", flag] = process.argv.slice(2);
   if (!jsonPath || !binPath) {
@@ -53,7 +63,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   const build = JSON.parse(readFileSync(jsonPath, "utf8"));
   const current = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../src/lib/firmware-releases.ts"), "utf8");
-  if (build.md5 && current.includes(`md5: "${build.md5}"`)) {
+  if (alreadyReleased(current, build.md5, flag === "--recommend")) {
     console.log(`${build.version} (${build.md5}) är redan släppt i Firmware-fliken – inget att göra.`);
     process.exit(0);
   }
