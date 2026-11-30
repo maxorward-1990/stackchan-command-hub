@@ -96,6 +96,18 @@ int main() {
     const char* fake = "{\"ok\":true,\"searched_web\":false}";
     assert(!SearchHandoffMemory::build("Gotland", fake, strlen(fake), packet, size));
     assert(!packet && !size && live.empty());
+    // v99: Wikipedia/Commons results need no searched_web flag and carry tool_request.
+    const char* wiki = "{\"ok\":true,\"results\":[{\"title\":\"Gotland\",\"extract\":\"data\"}]}";
+    assert(SearchHandoffMemory::build("lookup_wikipedia {}", wiki, strlen(wiki), packet, size, true));
+    {
+      LiveSetupAllocator allocator; JsonDocument doc(&allocator), data(&allocator);
+      assert(!deserializeJson(doc, packet, size));
+      const char* evidence = doc["clientContent"]["turns"][0]["parts"][1]["text"];
+      assert(evidence && !deserializeJson(data, evidence));
+      assert(data["tool_request"] == "lookup_wikipedia {}" && data["search_request"].isNull());
+    }
+    heap_caps_free(packet); assert(live.empty());
+    assert(!SearchHandoffMemory::build("lookup_wikipedia {}", "{\"results\":[]}", 14, packet, size, true));
     assert(!SearchHandoffMemory::build("Gotland", result, 12289, packet, size));
     assert(!SearchHandoffMemory::build("Gotland", "bad json", 8, packet, size));
     assert(live.empty());

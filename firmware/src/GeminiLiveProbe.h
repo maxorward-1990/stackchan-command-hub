@@ -234,6 +234,7 @@ class GeminiLiveProbe {
   SearchHandoffPolicy::Gate search_handoff_;
   String handoff_query_;
   bool handoff_resume_voice_ = false;
+  String handoff_tool_, handoff_args_;  // v99: Wikipedia/Commons handoff (search_handoff_.kind == Visual)
   uint8_t* handoff_packet_ = nullptr;
   size_t handoff_packet_size_ = 0;
   bool buildSearchAnswer(const String& result);

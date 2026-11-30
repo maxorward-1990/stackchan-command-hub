@@ -20,9 +20,25 @@ int main() {
     g.cancel();
   }
   // v97 parallel Live connect: owner switch plus internal-RAM headroom.
-  assert(parallelConnect(true, 40000, 12000));
-  assert(!parallelConnect(false, 200000, 100000));
-  assert(!parallelConnect(true, 39999, 30000) && !parallelConnect(true, 90000, 11999));
+  assert(parallelConnect(true, 40000, 12000, 16384));
+  assert(!parallelConnect(false, 200000, 100000, 100000));
+  assert(!parallelConnect(true, 39999, 30000, 30000) && !parallelConnect(true, 90000, 11999, 30000));
+  assert(!parallelConnect(true, 90000, 30000, 16383));  // v99: esp-aes DMA headroom
+  assert(parallelAllowed(Kind::Search) && !parallelAllowed(Kind::Visual));
+  // v99 visual handoff: chains up to maxHops, search never repeats, cancel resets.
+  g.cancel();
+  assert(g.queue(50, true, false, Kind::Visual) && g.kind == Kind::Visual);
+  assert(!g.queue(50, true, false, Kind::Visual));  // not while waiting
+  g.searching(); assert(g.result(10) && g.ready());
+  assert(!g.queue(50, true, false, Kind::Search));  // no search from a resumed answer
+  assert(g.queue(50, true, false, Kind::Visual)); g.searching(); assert(g.result(10) && g.ready());
+  assert(g.queue(50, true, false, Kind::Visual)); g.searching(); assert(g.result(10) && g.ready());
+  assert(g.hops == maxHops && !g.queue(50, true, false, Kind::Visual));
+  assert(!g.queue(50, true, true, Kind::Visual));
+  g.cancel(); assert(g.hops == 0 && g.kind == Kind::Search);
+  assert(g.queue(7, true, false)); g.searching(); assert(g.result(10) && g.ready());
+  assert(g.queue(7, true, false, Kind::Visual));  // a picture after a search answer is allowed
+  g.cancel();
   for (Stage s : {Stage::Queued, Stage::Searching, Stage::Reconnecting, Stage::Answering}) {
     g.stage = s; g.cancel();
     assert(!g.active() && !g.result(100) && !g.ready()); // Late results after Stop cannot restart Live.

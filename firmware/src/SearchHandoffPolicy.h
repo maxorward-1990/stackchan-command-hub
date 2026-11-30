@@ -10,18 +10,31 @@ constexpr size_t packetBytes = 16384;
 // If that parallel session fails, the search continues and Live reconnects after the result, as before v97.
 constexpr size_t parallelInternalFree = 40000;
 constexpr size_t parallelInternalLargest = 12000;
-inline bool parallelConnect(bool enabled, size_t internalFree, size_t internalLargest) {
-  return enabled && internalFree >= parallelInternalFree && internalLargest >= parallelInternalLargest;
+// v99 (task 14): two TLS sessions at once made the hardware AES fail ("esp-aes: Failed to allocate
+// memory"): it needs internal DMA bounce buffers for PSRAM records. Parallel only with DMA headroom.
+constexpr size_t parallelDmaLargest = 16384;
+inline bool parallelConnect(bool enabled, size_t internalFree, size_t internalLargest, size_t dmaLargest) {
+  return enabled && internalFree >= parallelInternalFree && internalLargest >= parallelInternalLargest &&
+         dmaLargest >= parallelDmaLargest;
 }
+// v99: Wikipedia/Commons tools (Visual) use the same handoff: Live closes, the fetch runs alone and the
+// result arrives as a new turn. Never parallel. A resumed visual answer may chain one more visual tool
+// (search_internet_images -> show_internet_image) up to maxHops per user turn; a search never repeats.
+enum class Kind { Search, Visual };
+constexpr unsigned maxHops = 3;
+inline bool parallelAllowed(Kind kind) { return kind == Kind::Search; }
 enum class Stage { Idle, Queued, Searching, Reconnecting, Answering };
 class Gate {
  public:
   Stage stage = Stage::Idle;
+  Kind kind = Kind::Search;
+  unsigned hops = 0;
   bool active() const { return stage != Stage::Idle; }
   bool waiting() const { return active() && stage != Stage::Answering; }
-  bool queue(size_t bytes, bool available, bool busy) {
-    if (active() || !available || busy || !bytes || bytes > queryBytes) return false;
-    stage = Stage::Queued; return true;
+  bool queue(size_t bytes, bool available, bool busy, Kind k = Kind::Search) {
+    const bool chain = stage == Stage::Answering && k == Kind::Visual && hops < maxHops;
+    if ((active() && !chain) || !available || busy || !bytes || bytes > queryBytes) return false;
+    kind = k; ++hops; stage = Stage::Queued; return true;
   }
   void searching() { stage = Stage::Searching; }
   bool result(size_t bytes) {
@@ -32,6 +45,6 @@ class Gate {
     if (stage != Stage::Reconnecting) return false;
     stage = Stage::Answering; return true;
   }
-  void cancel() { stage = Stage::Idle; }
+  void cancel() { stage = Stage::Idle; kind = Kind::Search; hops = 0; }
 };
 }

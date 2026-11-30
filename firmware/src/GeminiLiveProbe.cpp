@@ -111,7 +111,7 @@ bool GeminiLiveProbe::begin(const char* api_key) {
 bool GeminiLiveProbe::connect() {
   if (!configured_) return false;
   // v97: the search handoff itself may open the next Live session while Tavily runs (parallel_live_).
-  if (WebResearch::busy() && !(parallel_live_ && search_handoff_.stage == SearchHandoffPolicy::Stage::Searching)) {
+  if ((WebResearch::busy() || InternetVisual::busy()) && !(parallel_live_ && search_handoff_.stage == SearchHandoffPolicy::Stage::Searching)) {
     last_error_ = "search_still_running"; return false;
   }
   WakeWord::stop(); // Includes text/USB starts, not only display/wake starts.
@@ -145,6 +145,7 @@ void GeminiLiveProbe::disconnect(bool intentional, const char* finalEmotion) {
   parallel_live_ = false;
   handoff_query_ = "";
   handoff_resume_voice_ = false;
+  handoff_tool_ = ""; handoff_args_ = "";
   heap_caps_free(handoff_packet_); handoff_packet_ = nullptr; handoff_packet_size_ = 0;
   ScreenImage::clear();
   flushOutputTranscript();
@@ -231,22 +232,38 @@ void GeminiLiveProbe::loop() {
   }
   if (search_handoff_.stage == SearchHandoffPolicy::Stage::Queued) {
     // Dispatch outside event processing: closing Live must discard every old frame/tool ID.
-    String query = handoff_query_;
+    String query = handoff_query_, tool = handoff_tool_, args = handoff_args_;
     bool resumeVoice = handoff_resume_voice_;
-    if (!WebResearch::start(query)) {
+    const SearchHandoffPolicy::Kind kind = search_handoff_.kind;
+    const unsigned hops = search_handoff_.hops;
+    const bool visual = kind == SearchHandoffPolicy::Kind::Visual;
+    if (visual) {
+      // v99 (task 14): Wikipedia/Commons TLS never runs beside Live TLS (esp-aes DMA allocation failed).
+      WakeWord::stop();
+      disconnect(true, "thinking");
+      if (M5.Speaker.isRunning()) M5.Speaker.end();
+      JsonDocument argDoc;
+      if (deserializeJson(argDoc, args) || !InternetVisual::start(tool, argDoc.as<JsonVariantConst>())) {
+        last_error_ = "internet_tool_dispatch_failed"; disconnect(true, "error"); return;
+      }
+    } else if (!WebResearch::start(query)) {
       last_error_ = "web_search_dispatch_failed"; disconnect(true, "error"); return;
     }
     // Preparation deliberately cleared the old Live state before the worker started.
-    handoff_query_ = query; handoff_resume_voice_ = resumeVoice;
+    handoff_query_ = query; handoff_resume_voice_ = resumeVoice; handoff_tool_ = tool; handoff_args_ = args;
+    search_handoff_.stage = SearchHandoffPolicy::Stage::Queued; search_handoff_.kind = kind; search_handoff_.hops = hops;
     search_handoff_.searching(); pending_tool_started_ms_ = millis();
     if (emotion_) emotion_->setEmotion("thinking");
-    Serial.println("[SEARCH] phase=live_closed_searching");
-    // v97: open the next Live session while Tavily runs instead of after the result.
     const size_t freeInt = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     const size_t largestInt = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    parallel_live_ = SearchHandoffPolicy::parallelConnect(Personality::get().searchParallelConnect, freeInt, largestInt);
-    Serial.printf("[SEARCH] parallel_connect=%s internal_free=%u internal_largest=%u\n", parallel_live_ ? "yes" : "no",
-                  static_cast<unsigned>(freeInt), static_cast<unsigned>(largestInt));
+    const size_t largestDma = heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    Serial.printf("[SEARCH] phase=live_closed_searching kind=%s hop=%u internal_free=%u internal_largest=%u dma_largest=%u\n",
+                  visual ? "visual" : "search", hops, static_cast<unsigned>(freeInt), static_cast<unsigned>(largestInt),
+                  static_cast<unsigned>(largestDma));
+    // v97: open the next Live session while Tavily runs instead of after the result (never for Wikipedia/Commons).
+    parallel_live_ = SearchHandoffPolicy::parallelAllowed(kind) &&
+                     SearchHandoffPolicy::parallelConnect(Personality::get().searchParallelConnect, freeInt, largestInt, largestDma);
+    Serial.printf("[SEARCH] parallel_connect=%s\n", parallel_live_ ? "yes" : "no");
     if (parallel_live_ && !connect()) {
       Serial.printf("[SEARCH] parallel_connect_failed error=%s; reconnect after result\n", last_error_.c_str());
       parallel_live_ = false; last_error_ = "";
@@ -261,7 +278,8 @@ void GeminiLiveProbe::loop() {
     if (parallel_live_) drainWsEvents();
     if (search_handoff_.stage != SearchHandoffPolicy::Stage::Searching) return;
     String result;
-    if (!WebResearch::takeResult(result)) return;
+    if (!(search_handoff_.kind == SearchHandoffPolicy::Kind::Visual ? InternetVisual::takeResult(result)
+                                                                     : WebResearch::takeResult(result))) return;
     const unsigned long searchMs = millis() - pending_tool_started_ms_;
     if (!search_handoff_.result(result.length()) || !buildSearchAnswer(result)) {
       last_error_ = "search_answer_allocation_or_result_failed"; disconnect(true, "error"); return;
@@ -1273,6 +1291,7 @@ void GeminiLiveProbe::processWsEvent(WStype_t type, uint8_t* payload, size_t len
       self_->parallel_live_ = false;
       self_->handoff_query_ = "";
       self_->handoff_resume_voice_ = false;
+      self_->handoff_tool_ = ""; self_->handoff_args_ = "";
       heap_caps_free(self_->handoff_packet_); self_->handoff_packet_ = nullptr; self_->handoff_packet_size_ = 0;
       if (length) Serial.printf("GeminiLive: websocket disconnected close=%.*s\n", (int)(length > 80 ? 80 : length), (const char*)payload);
       else Serial.println("GeminiLive: websocket disconnected");
@@ -1323,6 +1342,16 @@ void GeminiLiveProbe::processWsEvent(WStype_t type, uint8_t* payload, size_t len
       self_->connect_requested_ = false;
       self_->ws_run_ = false;
       if (self_->emotion_) self_->emotion_->setEmotion(should_sleep ? "sleep" : self_->intentional_disconnect_emotion_.c_str());
+      if (should_sleep) {  // v99 (task 14): a dropped conversation is shown and logged, never a silent sleep
+        Serial.printf("[LIVE] dropped while active internal_free=%u internal_largest=%u dma_largest=%u\n",
+                      static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                      static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                      static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)));
+        JsonDocument notice;
+        notice["type"] = "text"; notice["title"] = "Anslutningen br\u00f6ts";
+        notice["text"] = "Tryck p\u00e5 sk\u00e4rmen f\u00f6r att prata igen.";
+        ScreenImage::showInformation(notice.as<JsonVariantConst>());
+      }
       if (!self_->intentional_disconnect_) {  // v92: a dropped session never leaves the head lifted or a gesture waiting
         self_->reaction_queue_.clear(); self_->listen_after_motion_ = false;
         if (self_->emotion_) self_->emotion_->setTalkOverlay(false);
@@ -1494,12 +1523,17 @@ void GeminiLiveProbe::handleToolCalls(JsonArray functionCalls) {
       bool cosmetic = toolName == "set_emotion" || toolName == "get_robot_status";
       if (realtime_recording_ && !cosmetic) stopRealtimeRecord();
       if (toolName == "lookup_wikipedia" || toolName == "search_internet_images" || toolName == "show_internet_image") {
+        // v99 (task 14): handed off like search_web, Live closes first (no parallel TLS).
+        String args; serializeJson(fc["args"], args);
+        const String request = toolName + " " + args;
         if (id && id[0] && pending_search_id_.isEmpty() && pending_internet_id_.isEmpty() &&
-            !WebResearch::busy() && !SmartHome::busy() && InternetVisual::start(toolName, fc["args"].as<JsonVariantConst>())) {
-          pending_internet_id_ = id; pending_internet_name_ = toolName;
-          pending_tool_started_ms_ = millis();
+            !SmartHome::busy() && !InternetVisual::busy() &&
+            search_handoff_.queue(request.length(), true, WebResearch::busy(), SearchHandoffPolicy::Kind::Visual)) {
+          handoff_query_ = request; handoff_tool_ = toolName; handoff_args_ = args;
+          handoff_resume_voice_ = continuous_conversation_;
           if (realtime_recording_) stopRealtimeRecord();
-          Serial.println("InternetVisual: started in background (arguments not logged)");
+          if (emotion_) emotion_->setEmotion("thinking");
+          Serial.println("[SEARCH] phase=handoff_queued kind=visual (arguments in [VERKTYG] line)");
           continue;
         }
         auto failed = functionResponses.add<JsonObject>();
@@ -1613,7 +1647,8 @@ void GeminiLiveProbe::handleToolCalls(JsonArray functionCalls) {
 bool GeminiLiveProbe::buildSearchAnswer(const String& result) {
   String request = handoff_query_;
   if (s_lastUtterance.length() && s_lastUtterance.length() <= 300)
-    request = String("user's own words: \"") + s_lastUtterance + "\"; web search query: " + handoff_query_;
+    request = String("user's own words: \"") + s_lastUtterance + "\"; " +
+              (search_handoff_.kind == SearchHandoffPolicy::Kind::Visual ? "tool call: " : "web search query: ") + handoff_query_;
   if (request.length() > SearchHandoffPolicy::queryBytes) request = handoff_query_;
   const bool recent = s_lastUtteranceMs && millis() - s_lastUtteranceMs < 120000;
   const bool chooses = speech_languages_ == "auto" || speech_languages_ == "sv-en";
@@ -1621,7 +1656,8 @@ bool GeminiLiveProbe::buildSearchAnswer(const String& result) {
   SearchHandoffMemory::replyLanguageHint() = ReplyLanguagePolicy::instruction(lang);
   Serial.printf("[SEARCH] reply_language=%s\n", ReplyLanguagePolicy::name(lang));  // v84
   return SearchHandoffMemory::build(request.c_str(), result.c_str(), result.length(),
-                                    handoff_packet_, handoff_packet_size_);
+                                    handoff_packet_, handoff_packet_size_,
+                                    search_handoff_.kind == SearchHandoffPolicy::Kind::Visual);
 }
 
 void GeminiLiveProbe::sendSearchAnswer() {
@@ -1727,6 +1763,7 @@ void GeminiLiveProbe::serviceReactions() {
 
 void GeminiLiveProbe::finishTurn() {
   search_handoff_.cancel();
+  handoff_tool_ = ""; handoff_args_ = "";
   handoff_query_ = "";
   handoff_resume_voice_ = false;
   turn_complete_pending_ = false;
