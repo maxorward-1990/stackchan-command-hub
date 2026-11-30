@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 type SerialPortLike = {
   open(o: { baudRate: number; bufferSize?: number }): Promise<void>;
   close(): Promise<void>;
+  setSignals?(s: { dataTerminalReady?: boolean; requestToSend?: boolean }): Promise<void>;
   readable: ReadableStream<Uint8Array> | null;
   writable: WritableStream<Uint8Array> | null;
 };
@@ -48,6 +49,14 @@ function push(chunk: string) {
   if (shown.length) set({ lines: [...state.lines, ...shown].slice(-MAX_LINES) });
 }
 
+/** The CoreS3's ESP32-S3 USB-Serial-JTAG resets the chip when RTS is high while DTR is low. Chrome raises both on
+ *  open and drops them when the port closes (or the tab is closed), which rebooted the robot ("usb (11)").
+ *  Lower RTS first, then DTR, so the line pair never passes RTS=1/DTR=0 and nothing changes on close. */
+export async function releaseResetLines(p: SerialPortLike) {
+  if (!p.setSignals) return;
+  try { await p.setSignals({ requestToSend: false }); await p.setSignals({ dataTerminalReady: false }); } catch { /* older browsers */ }
+}
+
 export async function disconnectSerial() {
   closing = true;
   try { await reader?.cancel(); } catch { /* ignore */ }
@@ -62,6 +71,7 @@ export async function connectSerial() {
     const serial = (navigator as unknown as { serial: { requestPort(): Promise<SerialPortLike> } }).serial;
     const p = await serial.requestPort();
     await p.open({ baudRate: 115200, bufferSize: 16384 });
+    await releaseResetLines(p);
     closing = false; port = p; set({ connected: true });
     const decoder = new TextDecoder();
     void (async () => {
