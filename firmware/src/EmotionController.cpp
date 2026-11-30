@@ -7,6 +7,8 @@
 #include "ScreenImage.h"
 #include "PerfMonitor.h"
 #include "Personality.h"
+#include "FaceImages.h"
+#include "FaceImagePolicy.h"
 
 namespace {
 constexpr uint8_t kLedCount = 12;
@@ -40,6 +42,7 @@ bool EmotionController::setEmotion(const String& emotion) {
   frame_ = 0;
   lastFrameMs_ = 0;
   lastFaceMs_ = 0;
+  imageDirty_ = true;
   sleepStartedMs_ = (mode_ == Mode::Sleep) ? millis() : 0;
   if (previous == Mode::Sleep && mode_ != Mode::Sleep) {
     restoreSleepDisplay();
@@ -238,6 +241,7 @@ void EmotionController::restoreSleepDisplay() {
   display.setBrightness(Personality::get().awakeBrightness);
   sleepDisplayOff_ = false;
   lastFaceMs_ = 0;
+  imageDirty_ = true;
   Serial.println("Emotion: sleep display restored");
 }
 
@@ -259,8 +263,43 @@ void EmotionController::drawLabel() {
   renderFace();
 }
 
+// v103: the owner's image for this emotion instead of the drawn face. The decoded image stays in a 16-bit
+// PSRAM sprite; it is pushed straight to the LCD once, or composed with panel/overlay in the face canvas.
+bool EmotionController::renderImageFace(M5Canvas& canvas, int image) {
+  auto& display = M5StackChan.Display();
+  static M5Canvas* pic = nullptr;
+  static int picIndex = -1, failedIndex = -1;
+  static uint32_t picRev = 0, failedRev = 0;
+  const uint32_t rev = FaceImages::revision();
+  if (failedIndex == image && failedRev == rev) return false;
+  if (!pic) {
+    pic = new M5Canvas(&display);
+    pic->setPsram(true);
+    pic->setColorDepth(16);
+    if (!pic->createSprite(display.width(), display.height())) {
+      delete pic; pic = nullptr; failedIndex = image; failedRev = rev;
+      Serial.println("[FACE] image sprite allocation failed");
+      return false;
+    }
+  }
+  if (picIndex != image || picRev != rev) {
+    if (!FaceImages::draw(image, *pic)) { picIndex = -1; failedIndex = image; failedRev = rev; return false; }
+    picIndex = image; picRev = rev; imageDirty_ = true;
+  }
+  if (ScreenImage::hasPanel() || FaceOverlay::active()) {
+    pic->pushSprite(&canvas, 0, 0);
+    ScreenImage::drawPanel(canvas);
+    FaceOverlay::draw(canvas);
+    canvas.pushSprite(&display, 0, 0);
+    imageShown_ = -1;
+    return true;
+  }
+  if (imageShown_ != image || imageDirty_) { pic->pushSprite(&display, 0, 0); imageShown_ = image; imageDirty_ = false; }
+  return true;
+}
+
 void EmotionController::renderFace() {
-  if (ScreenImage::active() || TouchMenu::active()) return;
+  if (ScreenImage::active() || TouchMenu::active()) { imageDirty_ = true; return; }
   auto& display = M5StackChan.Display();
   static M5Canvas canvas(&display);
   static bool canvasReady = false;
@@ -273,7 +312,12 @@ void EmotionController::renderFace() {
     }
   }
 
-  if (ScreenImage::drawApp(canvas)) { canvas.pushSprite(&display, 0, 0); return; }
+  if (ScreenImage::drawApp(canvas)) { canvas.pushSprite(&display, 0, 0); imageDirty_ = true; return; }
+  {
+    const int image = FaceImagePolicy::shown(FaceImages::present(), FaceImagePolicy::index(current_.c_str()));
+    if (image >= 0 && renderImageFace(canvas, image)) return;
+    imageShown_ = -1;
+  }
   auto& d = canvas;
   const int w = display.width();
   const int h = display.height();

@@ -22,6 +22,7 @@
 #include "Reactions.h"
 #include "DiagnosticMode.h"
 #include "RobotApps.h"
+#include "FaceImages.h"
 #include <esp_system.h>
 #include <M5Unified.h>
 #include <M5StackChan.h>
@@ -365,6 +366,20 @@ void WebConfigServer::registerRoutes() {
     const String body = readBody();
     if (body.length() > 6000 || deserializeJson(in, body)) { out["ok"] = false; out["error"] = "invalid_robotapps_request"; sendJson(400, out); return; }
     sendJson(RobotApps::handle(in.as<JsonVariantConst>(), out), out);
+  });
+  // v103 (task 17 part 2): owner face image per emotion, sent per profile from Command Hub.
+  on("/api/faces", HTTP_GET, [this]() {
+    if (!requireAuth()) return;
+    JsonDocument out; FaceImages::status(out); sendJson(200, out);
+  });
+  on("/api/faces", HTTP_POST, [this]() {
+    if (!requireAuth()) return;
+    JsonDocument in, out;
+    const String body = readBody();
+    if (body.length() > 6000 || deserializeJson(in, body)) { out["ok"] = false; out["error"] = "invalid_faces_request"; sendJson(400, out); return; }
+    const int code = FaceImages::handle(in.as<JsonVariantConst>(), out);
+    if (code == 200) emotion_.forceRedraw();
+    sendJson(code, out);
   });
   // v100 (task 13): SD key-event ring log; GET = last 60 lines, POST {"lines":N} or {"clear":true}.
   on("/api/log", HTTP_GET, [this]() {

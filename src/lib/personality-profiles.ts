@@ -1,5 +1,6 @@
 import type { Personality } from "./gemini-robot";
 import { normalizeReactions, type ReactionTable } from "./reactions";
+import { normalizeFaces, type ProfileFaces } from "./face-images";
 
 /**
  * Task 17: a personality profile is a whole character – prompts, conversation reactions and the parts of the
@@ -13,7 +14,7 @@ export const PROFILE_LOOK_KEYS = [
 ] as const satisfies readonly (keyof Personality)[];
 export type ProfileLookKey = (typeof PROFILE_LOOK_KEYS)[number];
 export type ProfileLook = Partial<Pick<Personality, ProfileLookKey>>;
-export type Profile = { id: string; name: string; system: string; persona: string; reactions?: ReactionTable; look?: ProfileLook };
+export type Profile = { id: string; name: string; system: string; persona: string; reactions?: ReactionTable; look?: ProfileLook; faces?: ProfileFaces };
 
 // Language-neutral on purpose: the robot's speech-language setting decides the reply language. The old
 // "Tala uteslutande på … svenska" forced Swedish answers to English questions even with "auto".
@@ -74,11 +75,13 @@ export function normalizeProfiles(raw: unknown): Profile[] {
   const out: Profile[] = [];
   for (const x of raw) {
     if (!x || typeof x !== "object") continue;
-    const r = x as { id?: unknown; name?: unknown; system?: unknown; persona?: unknown; reactions?: unknown; look?: unknown };
+    const r = x as { id?: unknown; name?: unknown; system?: unknown; persona?: unknown; reactions?: unknown; look?: unknown; faces?: unknown };
     if (typeof r.id !== "string" || typeof r.name !== "string") continue;
     const p: Profile = { id: r.id, name: r.name, system: migrateLanguagePrompt(String(r.system ?? "")), persona: String(r.persona ?? "") };
     if (r.reactions && typeof r.reactions === "object") p.reactions = normalizeReactions(r.reactions);
     if (r.look && typeof r.look === "object") p.look = pickLook(r.look as Partial<Personality>);
+    const faces = normalizeFaces(r.faces);
+    if (faces) p.faces = faces;
     out.push(p);
   }
   return out;

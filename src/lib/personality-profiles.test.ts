@@ -53,3 +53,13 @@ describe("task 17 personality profiles", () => {
     expect(normalizeProfiles("trasig")).toBe(DEFAULT_PROFILES);
   });
 });
+
+describe("task 17 part 2 profile faces", () => {
+  it("keeps valid face pictures and drops broken ones", () => {
+    const pic = btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 0xff, 0xd9));
+    const [p] = normalizeProfiles([{ id: "a", name: "A", system: "", persona: "", faces: { angry: pic, sleep: "nope" } }]);
+    expect(p?.faces).toEqual({ angry: pic });
+    const [q] = normalizeProfiles([{ id: "b", name: "B", system: "", persona: "", faces: { sleep: "nope" } }]);
+    expect(q).not.toHaveProperty("faces");
+  });
+});

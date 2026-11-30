@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+class M5Canvas;
 
 // Non-blocking robot-side emotion/effect preset controller.
 // Gemini should call high-level emotion names; this controller owns smooth LED effects.
@@ -13,7 +14,7 @@ class EmotionController {
   // Manual LED override from Command Hub; "auto" hands LEDs back to emotions.
   bool setLedOverride(const String& mode, uint8_t r, uint8_t g, uint8_t b);
   const char* ledOverrideName() const;
-  void forceRedraw() { lastFaceMs_ = 0; renderFace(); }
+  void forceRedraw() { lastFaceMs_ = 0; imageDirty_ = true; renderFace(); }
   // v91: keep the talking mouth (and its frame rate) under an emotion shown while the robot speaks.
   void setTalkOverlay(bool on) { if (talkOverlay_ != on) { talkOverlay_ = on; lastFaceMs_ = 0; } }
   // v46: re-apply saved personality (brightness/LED/eyes) right after it changes.
@@ -49,6 +50,10 @@ class EmotionController {
   uint16_t frame_ = 0;
   bool sleepDisplayOff_ = false;
   bool talkOverlay_ = false;
+  // v103: owner face image per emotion (FaceImages); pushed to the LCD only when it changes.
+  bool imageDirty_ = true;
+  int imageShown_ = -1;
+  bool renderImageFace(M5Canvas& canvas, int image);
   uint8_t savedDisplayBrightness_ = 127;
 
   static Mode parseMode(const String& emotion, String& normalized);

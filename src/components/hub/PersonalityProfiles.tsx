@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Plus, RefreshCw, Send, Trash2 } from "lucide-react";
+import { ImagePlus, Plus, RefreshCw, Send, Trash2, X } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { useLocal } from "@/lib/use-local";
 import { robot } from "@/lib/gemini-robot";
 import { DEFAULT_PROFILES, isPromptOnly, migrateLanguagePrompt, normalizeProfiles, type Profile, type ProfileLook } from "@/lib/personality-profiles";
+import { FACE_KEYS, FACE_LABELS, FACE_MAX_BASE64, sendFaces, type FaceKey, type ProfileFaces } from "@/lib/face-images";
+import { fitJpeg } from "@/lib/jpeg-fit";
 import type { RobotReactions } from "./ReactionsEditor";
 import { useRobotConnection } from "./RobotConnection";
 
@@ -33,6 +35,8 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
   const [promptsRead, setPromptsRead] = useState(false);
+  const [faces, setFaces] = useState<ProfileFaces>({});
+  const [progress, setProgress] = useState("");
   const current = profiles.find((p) => p.id === selected);
 
   useEffect(() => {
@@ -41,23 +45,34 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
   }, [connection.connected, promptsRead]);
 
   const choose = (p: Profile) => {
-    setSelected(p.id); setSys(p.system); setPersona(p.persona);
+    setSelected(p.id); setSys(p.system); setPersona(p.persona); setFaces(p.faces ?? {});
     if (p.reactions) reactions.setTable(p.reactions);
     if (p.look) previewLook(p.look);
   };
   /** Prompts + reactions + look as shown now; reactions/look only when they were read from the robot. */
   const snapshot = (): Omit<Profile, "id" | "name"> => {
     const look = currentLook();
-    return { system: sys, persona, ...(reactions.loaded ? { reactions: reactions.table } : {}), ...(look ? { look } : {}) };
+    return { system: sys, persona, ...(reactions.loaded ? { reactions: reactions.table } : {}), ...(look ? { look } : {}), ...(Object.keys(faces).length ? { faces } : {}) };
   };
+  /** localStorage holds ~5 MB; writes that do not fit are dropped silently, so warn before that happens. */
+  const store = (next: Profile[]) => {
+    setStored(next);
+    if (JSON.stringify(next).length > 4_000_000) toast.warning("Profilerna tar nästan all plats i webbläsaren – ta bort några bilder eller profiler, annars sparas inte nästa ändring.");
+  };
+  const pickFace = async (key: FaceKey, file: File | undefined) => {
+    if (!file) return;
+    try { const b64 = await fitJpeg(file, FACE_MAX_BASE64); setFaces((f) => ({ ...f, [key]: b64 })); }
+    catch (e) { toast.error((e as Error).message); }
+  };
+  const removeFace = (key: FaceKey) => setFaces((f) => { const n = { ...f }; delete n[key]; return n; });
   const saveAsNew = () => {
     const p: Profile = { id: crypto.randomUUID(), name: newName.trim(), ...snapshot() };
-    setStored([...profiles, p]); setSelected(p.id); setNewName("");
+    store([...profiles, p]); setSelected(p.id); setNewName("");
     toast.success(`Profilen ${p.name} sparad i webbläsaren`);
   };
   const update = () => {
     if (!current) return;
-    setStored(profiles.map((p) => (p.id === current.id ? { id: p.id, name: p.name, ...snapshot() } : p)));
+    store(profiles.map((p) => (p.id === current.id ? { id: p.id, name: p.name, ...snapshot() } : p)));
     toast.success(`Profilen ${current.name} uppdaterad`);
   };
   const send = () => connection.requestConnection(async () => {
@@ -66,20 +81,27 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
       await robot.savePrompts(sys, persona);
       if (reactions.loaded) await reactions.send(reactions.table);
       await sendLook();
-      toast.success(current ? `${current.name} används nu – gäller från nästa samtal` : "Skickat till roboten – gäller från nästa samtal");
-    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+      // A chosen profile sets the robot's pictures exactly (also none); without a profile only shown pictures are sent.
+      let facesNote = "";
+      if (current || Object.keys(faces).length) {
+        const status = await robot.faces().catch(() => null);
+        if (!status?.ok) facesNote = Object.keys(faces).length ? " Egna ansiktsbilder kräver firmware v103 – de skickades inte." : "";
+        else await sendFaces(faces, status.faces ?? [], robot.facesPost, (d, t) => setProgress(`Skickar ansiktsbilder ${d}/${t}`));
+      }
+      toast.success((current ? `${current.name} används nu – gäller från nästa samtal.` : "Skickat till roboten – gäller från nästa samtal.") + facesNote);
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); setProgress(""); }
   });
   const missing = !connection.connected ? "" : !currentLook() ? "Utseendet är inte hämtat ännu." : reactions.loaded === false ? "Reaktioner kräver firmware v92." : "";
 
   return <Card>
     <CardHeader><CardTitle>Profiler</CardTitle>
-      <CardDescription>En profil är en hel karaktär: instruktioner, reaktioner i samtal och utseende (ögon, lampor, sovskärm, ansiktsdetaljer, undertext, ljudsignal, nick, handstyrning och tider för vila). Väckningsord, pekmeny, ljusstyrka och starttempo hör till roboten och ändras inte av en profil. Profilerna sparas i webbläsaren.</CardDescription></CardHeader>
+      <CardDescription>En profil är en hel karaktär: instruktioner, reaktioner i samtal och utseende (ögon, lampor, sovskärm, ansiktsdetaljer, egna ansiktsbilder, undertext, ljudsignal, nick, handstyrning och tider för vila). Väckningsord, pekmeny, ljusstyrka och starttempo hör till roboten och ändras inte av en profil. Profilerna sparas i webbläsaren.</CardDescription></CardHeader>
     <CardContent className="space-y-4">
       <div className="flex flex-wrap gap-2" role="group" aria-label="Profiler">
         {profiles.map((p) => (
           <div key={p.id} className={`flex items-center rounded-md border ${p.id === selected ? "border-primary bg-secondary" : ""}`}>
             <Button size="sm" variant="ghost" aria-pressed={p.id === selected} onClick={() => choose(p)}>{p.name}</Button>
-            <Button size="icon" variant="ghost" className="size-8" aria-label={`Ta bort ${p.name}`} onClick={() => { setStored(profiles.filter((x) => x.id !== p.id)); if (p.id === selected) setSelected(null); }}><Trash2 className="size-3.5" /></Button>
+            <Button size="icon" variant="ghost" className="size-8" aria-label={`Ta bort ${p.name}`} onClick={() => { store(profiles.filter((x) => x.id !== p.id)); if (p.id === selected) setSelected(null); }}><Trash2 className="size-3.5" /></Button>
           </div>
         ))}
       </div>
@@ -89,13 +111,29 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
         <div className="space-y-1"><Label htmlFor="profile-system">Instruktioner</Label><Textarea id="profile-system" rows={5} value={sys} onChange={(e) => setSys(e.target.value)} /></div>
         <div className="space-y-1"><Label htmlFor="profile-persona">Personlighet / stil</Label><Textarea id="profile-persona" rows={5} value={persona} onChange={(e) => setPersona(e.target.value)} /></div>
       </div>
+      <div className="space-y-2">
+        <Label>Egna ansiktsbilder</Label>
+        <p className="text-xs text-muted-foreground">Välj en bild för en känsla så visar roboten den i stället för det ritade ansiktet (pratar-bilden visas utan rörlig mun). Bilden krymps till skärmens 320×240. Känslor utan bild får det vanliga ansiktet. Kräver firmware v103.</p>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {FACE_KEYS.map((k) => (
+            <div key={k} className="space-y-1 rounded-md border p-2 text-xs">
+              <div className="flex items-center justify-between gap-1"><span className="font-medium">{FACE_LABELS[k]}</span>
+                {faces[k] && <Button size="icon" variant="ghost" className="size-6" aria-label={`Ta bort bilden för ${FACE_LABELS[k]}`} onClick={() => removeFace(k)}><X className="size-3" /></Button>}</div>
+              <label className="flex aspect-[4/3] cursor-pointer items-center justify-center overflow-hidden rounded bg-black text-muted-foreground hover:opacity-80">
+                {faces[k] ? <img src={`data:image/jpeg;base64,${faces[k]}`} alt={`Bild för ${FACE_LABELS[k]}`} className="size-full object-contain" /> : <span className="flex items-center gap-1"><ImagePlus className="size-4" />Välj bild</span>}
+                <input type="file" accept="image/*" className="sr-only" aria-label={`Välj bild för ${FACE_LABELS[k]}`} onChange={(e) => { void pickFace(k, e.target.files?.[0]); e.target.value = ""; }} />
+              </label>
+            </div>
+          ))}
+        </div>
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button disabled={busy} onClick={send}><Send />{current ? `Använd ${current.name} på roboten` : "Skicka till roboten"}</Button>
         {current && <Button variant="outline" disabled={busy} onClick={update}><RefreshCw />Uppdatera profilen</Button>}
         <Input className="w-48" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Namn på ny profil" aria-label="Namn på ny profil" />
         <Button variant="outline" disabled={!newName.trim()} onClick={saveAsNew}><Plus />Spara som ny profil</Button>
       </div>
-      <p className="text-xs text-muted-foreground">Skickar instruktionerna, reaktionstabellen och utseendet som de ser ut på sidan just nu. Gäller från nästa samtal. {missing}</p>
+      <p className="text-xs text-muted-foreground">Skickar instruktionerna, reaktionstabellen, utseendet och ansiktsbilderna som de ser ut på sidan just nu (en vald profils bilder ersätter robotens). Gäller från nästa samtal. {progress || missing}</p>
     </CardContent>
   </Card>;
 }

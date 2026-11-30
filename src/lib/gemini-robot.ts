@@ -205,6 +205,9 @@ export const robot = {
   /** v85+: apps stored and played on the robot (404 on older firmware). */
   robotApps: () => call<Record<string, unknown>>("/api/robotapps"),
   robotAppsPost: (body: Record<string, unknown>) => call<Record<string, unknown>>("/api/robotapps", body),
+  /** v103+: owner face picture per emotion (404 on older firmware). */
+  faces: () => call<{ ok: boolean; faces: string[]; max_bytes: number }>("/api/faces"),
+  facesPost: (body: Record<string, unknown>) => call<Record<string, unknown>>("/api/faces", body),
   showImage: (jpeg_base64: string) => call<{ ok: boolean }>("/api/display", { jpeg_base64 }),
   gesture: (gesture: string) => call("/api/servo/gesture", { gesture }),
   emotion: (emotion: string) => call("/api/emotion", { emotion }),
