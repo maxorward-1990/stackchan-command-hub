@@ -22,6 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
+  { id: "v101", experimental: true, version: "custom-v101", file: "/firmware/v101-app.bin", md5: "b328294c3722e9fba3e4e0f2a5ee6d94", size: 3193952, kind: "app", date: "2026-11-30",
+    parts: [
+      { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
+      { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
+    ],
+    notes: ["Volymen gäller direkt när du sparar, utan omstart", "ny röst gäller från nästa samtal", "en rörelse i stället för två när roboten hört dig och börjar svara", "robotloggen visar [STALL] med vilket steg som stoppar huvudloopen vid anslutning", "Byggd av GitHub från commit c2523db", "v84 är fortfarande rekommenderad tills v101 testats på roboten"] },
   { id: "v100", experimental: true, version: "custom-v100", file: "/firmware/v100-app.bin", md5: "c63a7f15755a12c950e8dcd759a0a0c0", size: 3192336, kind: "app", date: "2026-11-30",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
