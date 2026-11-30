@@ -20,7 +20,9 @@ const ERRORS: Record<string, string> = {
  * v92/v102: "om X händer i samtalet, så visa min Y och gör rörelse Z" – one sentence per moment, plus a live
  * preview of the order the robot really runs them in. Saved on the robot, applied without restart.
  */
-export function ReactionsEditor() {
+export type RobotReactions = ReturnType<typeof useRobotReactions>;
+/** The robot's reaction table, read when connected; shared by the editor and the profile card (task 17). */
+export function useRobotReactions() {
   const { connected } = useRobotConnection();
   const [table, setTable] = useState<ReactionTable>(EMPTY_REACTIONS());
   const [loaded, setLoaded] = useState<boolean | null>(null); // null = not read, false = firmware without reactions
@@ -29,6 +31,17 @@ export function ReactionsEditor() {
     if (!connected) { setLoaded(null); return; }
     robot.reactions().then((r) => { setTable(normalizeReactions(r.reactions)); setV102(supportsTiming(r.reactions)); setLoaded(true); }).catch(() => setLoaded(false));
   }, [connected]);
+  /** Sends a table; throws with a Swedish message on rejection. */
+  const send = async (t: ReactionTable) => {
+    const r = await robot.saveReactions(reactionsForRobot(t, v102));
+    if (!r.ok) throw new Error(ERRORS[r.error ?? ""] ?? r.error ?? "Roboten kunde inte spara reaktionerna");
+    setTable(normalizeReactions(r.reactions));
+  };
+  return { table, setTable, loaded, v102, send };
+}
+
+export function ReactionsEditor({ state }: { state: RobotReactions }) {
+  const { table, setTable, loaded, v102 } = state;
   const set = (e: ReactionEvent, patch: Partial<Reaction>) =>
     setTable((t) => {
       const next = { ...t[e], ...patch };
@@ -37,11 +50,8 @@ export function ReactionsEditor() {
     });
   const events = REACTION_EVENTS.filter(([e]) => v102 || !V102_EVENTS.includes(e));
   const save = async () => {
-    try {
-      const r = await robot.saveReactions(reactionsForRobot(table, v102));
-      if (!r.ok) throw new Error(ERRORS[r.error ?? ""] ?? r.error ?? "Roboten kunde inte spara");
-      setTable(normalizeReactions(r.reactions)); toast.success(isNeutral(table) ? "Neutral – inga reaktioner" : "Reaktioner sparade på roboten");
-    } catch (e) { toast.error((e as Error).message); }
+    try { await state.send(table); toast.success(isNeutral(table) ? "Neutral – inga reaktioner" : "Reaktioner sparade på roboten"); }
+    catch (e) { toast.error((e as Error).message); }
   };
   const steps = conversationSteps(table, v102);
   return <Card>

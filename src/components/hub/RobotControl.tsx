@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { RefreshCw, Save, Power, MessageSquare, Monitor, Eraser, Ear, Sparkles, Trash2, Plus } from "lucide-react";
+import { RefreshCw, Save, Power, MessageSquare, Monitor, Eraser, Ear, Sparkles } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,29 +9,15 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useLocal } from "@/lib/use-local";
 import { robot, VOICES, TOOL_TOGGLES, type Runtime } from "@/lib/gemini-robot";
 import { Hardware } from "@/components/hub/Hardware";
 import { RobotStatus } from "@/components/hub/RobotStatus";
 import { WebSearchCard } from "@/components/hub/WebSearchCard";
 import { WifiCard } from "@/components/hub/WifiCard";
-import { ReactionsEditor } from "@/components/hub/ReactionsEditor";
 import { useRobotConnection } from "./RobotConnection";
 import { SPEECH_LANGUAGES, isSpeechLanguages } from "@/lib/audio-diagnostics";
 
-type Profile = { id: string; name: string; system: string; persona: string };
-// Language-neutral on purpose: the robot's speech-language setting decides the reply language. The old
-// "Tala uteslutande på … svenska" forced Swedish answers to English questions even with "auto".
-const BASE_SV = "Svara på samma språk som användaren just talade, svenska eller engelska. När du talar svenska: använd ren, naturlig rikssvenska med neutralt uttal, utan norska eller danska ord och utan regional dialekt.";
-const OLD_BASE_SV = "Tala uteslutande på ren, naturlig svenska. Blanda aldrig in norska eller danska ord eller uttal. Använd neutral rikssvenska (standardsvenska) med neutralt uttal, utan regional dialekt eller brytning som småländska, skånska eller norrländska.";
-/** Replaces the old forced-Swedish sentence in saved profiles and in the prompt read back from the robot. */
-export const migrateLanguagePrompt = (text: string) => text.split(OLD_BASE_SV).join(BASE_SV);
-const DEFAULT_PROFILES: Profile[] = [
-  { id: "desk", name: "Skrivbordsassistent", system: BASE_SV + " Svara kort och sakligt, max 2–3 meningar.", persona: "Lugn, hjälpsam och rak. Inget smicker." },
-  { id: "buddy", name: "Lekfull kompis", system: BASE_SV, persona: "Glad, nyfiken och skämtsam. Använd gester ofta och ställ gärna en motfråga." },
-  { id: "tech", name: "Teknisk rådgivare", system: BASE_SV + " Skilj på verifierade fakta och uppskattningar. Säg när du inte vet.", persona: "Noggrann och utmanande. Peka ut svagheter i resonemang." },
-  { id: "research", name: "Forskare", system: BASE_SV + " Använd lookup_wikipedia för faktafrågor där källa spelar roll och nämn källan. Säg tydligt vad som kommer från Wikipedia och vad som är din egen kunskap.", persona: "Saklig och källkritisk." },
-];
+export { migrateLanguagePrompt } from "@/lib/personality-profiles";
 
 const run = async (label: string, fn: () => Promise<unknown>) => {
   try { await fn(); toast.success(label); } catch (e) { toast.error((e as Error).message); }
@@ -88,15 +74,10 @@ export function RobotSettings() {
   const connection = useRobotConnection();
   const [loading, setLoading] = useState(false);
   const [rt, setRt] = useState<Runtime | null>(null);
-  const [profiles, setProfiles] = useLocal<Profile[]>("sc.profiles", DEFAULT_PROFILES);
-  const [sys, setSys] = useState("");
-  const [persona, setPersona] = useState("");
-  const [newName, setNewName] = useState("");
   const load = () => run("Inställningar hämtade", async () => {
     setLoading(true);
     try {
-      const [r, p] = await Promise.all([robot.runtime(), robot.prompts()]);
-      setRt(r); setSys(migrateLanguagePrompt(p.system_prompt ?? "")); setPersona(p.persona_prompt ?? "");
+      setRt(await robot.runtime());
     } finally { setLoading(false); }
   });
   const upd = (p: Partial<Runtime>) => setRt((r) => (r ? { ...r, ...p } : r));
@@ -108,33 +89,7 @@ export function RobotSettings() {
         <Button disabled={loading} onClick={() => connection.requestConnection(() => void load())}><RefreshCw className={loading ? "animate-spin" : ""} />{loading ? "Hämtar…" : connection.connected ? "Hämta från roboten" : "Anslut & hämta inställningar"}</Button>
       </div>
       <WifiCard />
-      <details className="border-b pb-4"><summary className="mb-4 cursor-pointer font-semibold">Personlighet & instruktioner</summary>
-      <Card>
-        <CardHeader><CardTitle className="text-base">Personlighet & instruktioner</CardTitle>
-          <CardDescription>Välj en profil eller skriv egen. Gäller från nästa samtal – tryck på skärmen två gånger.</CardDescription></CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            {profiles.map((p) => (
-              <div key={p.id} className="flex items-center rounded-md border">
-                <Button size="sm" variant="ghost" onClick={() => { setSys(migrateLanguagePrompt(p.system)); setPersona(p.persona); }}>{p.name}</Button>
-                <Button size="icon" variant="ghost" className="size-8" aria-label={`Ta bort ${p.name}`} onClick={() => setProfiles(profiles.filter((x) => x.id !== p.id))}><Trash2 className="size-3.5" /></Button>
-              </div>
-            ))}
-          </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="space-y-1"><Label>Instruktioner</Label><Textarea rows={5} value={sys} onChange={(e) => setSys(e.target.value)} /></div>
-            <div className="space-y-1"><Label>Personlighet / stil</Label><Textarea rows={5} value={persona} onChange={(e) => setPersona(e.target.value)} /></div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button disabled={!rt} onClick={() => run("Sparat på roboten", () => robot.savePrompts(sys, persona))}><Save />Skicka till roboten</Button>
-            <Input className="w-48" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Namn på ny profil" />
-            <Button variant="outline" disabled={!newName.trim()} onClick={() => { setProfiles([...profiles, { id: crypto.randomUUID(), name: newName.trim(), system: sys, persona }]); setNewName(""); }}><Plus />Spara som profil</Button>
-          </div>
-        </CardContent>
-      </Card>
-      <ReactionsEditor />
-
-      </details>
+      <p className="text-sm text-muted-foreground">Profiler, instruktioner och reaktioner finns nu under Personlighet.</p>
 
       {rt && (
         <Card>

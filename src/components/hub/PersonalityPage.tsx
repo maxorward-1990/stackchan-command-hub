@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Download, Eye, Save, Undo2 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,6 +10,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { robot, PERSONALITY_STATES, type Personality, type PersonalityState } from "@/lib/gemini-robot";
 import { useRobotConnection } from "./RobotConnection";
 import { DEFAULT_EYE, FaceSimulator } from "./FaceSimulator";
+import { ReactionsEditor, useRobotReactions } from "./ReactionsEditor";
+import { PersonalityProfiles } from "./PersonalityProfiles";
+import { applyLook, personalityForRobot, pickLook } from "@/lib/personality-profiles";
 
 const STATE_LABEL: Record<PersonalityState, string> = {
   neutral: "Vaken", listening: "Lyssnar", thinking: "Tänker", speaking: "Pratar", happy: "Glad", angry: "Arg / fel", sleep: "Sover",
@@ -47,11 +50,13 @@ export function PersonalityPage() {
   const [saved, setSaved] = useState<Personality | null>(null);
   const [state, setState] = useState<PersonalityState>("listening");
   const [busy, setBusy] = useState(false);
-  const [appearanceSupported, setAppearanceSupported] = useState(false);
-  const [wakeSupported, setWakeSupported] = useState(false);
-  const [wakeTuningSupported, setWakeTuningSupported] = useState(false);
-  const [wakePeakSupported, setWakePeakSupported] = useState(false);
-  const [proximitySupported, setProximitySupported] = useState(false);
+  const [raw, setRaw] = useState<Partial<Personality> | null>(null); // the robot's own answer: which keys its firmware knows
+  const reactions = useRobotReactions();
+  const appearanceSupported = typeof raw?.status_text === "boolean";
+  const wakeSupported = typeof raw?.wake_word === "boolean";
+  const wakeTuningSupported = typeof raw?.wake_threshold_milli === "number";
+  const wakePeakSupported = typeof raw?.wake_min_peak === "number";
+  const proximitySupported = typeof raw?.proximity_control === "boolean";
   const [sensor, setSensor] = useState<Awaited<ReturnType<typeof robot.proximityTest>>["ltr553"]>();
   const proximityMin = p.proximity_threshold_min ?? 200;
   const dirty = saved !== null && JSON.stringify(saved) !== JSON.stringify(p);
@@ -61,26 +66,34 @@ export function PersonalityPage() {
     const msg = String((e as Error).message);
     toast.error(msg.includes("404") ? "Roboten har äldre firmware – flasha den rekommenderade versionen under Uppdatera roboten." : msg);
   };
+  const fetchPersonality = async () => {
+    const r = await robot.personality();
+    const full = { ...DEFAULTS, ...r.personality };
+    setRaw(r.personality); setP(full); setSaved(full);
+    return { raw: r.personality, full };
+  };
   const load = () => connection.requestConnection(async () => {
     setBusy(true);
-    try { const r = await robot.personality(); setAppearanceSupported(typeof r.personality.status_text === "boolean"); setWakeSupported(typeof r.personality.wake_word === "boolean"); setWakeTuningSupported(typeof r.personality.wake_threshold_milli === "number"); setWakePeakSupported(typeof r.personality.wake_min_peak === "number"); setProximitySupported(typeof r.personality.proximity_control === "boolean"); setP({ ...DEFAULTS, ...r.personality }); setSaved({ ...DEFAULTS, ...r.personality }); toast.success("Hämtade robotens personlighet"); }
+    try { await fetchPersonality(); toast.success("Hämtade robotens personlighet"); }
     catch (e) { fail(e); } finally { setBusy(false); }
   });
+  useEffect(() => { if (connection.connected) fetchPersonality().catch(() => {}); }, [connection.connected]);
+  const persist = async (next: Personality, base: Partial<Personality>) => {
+    const r = await robot.savePersonality(personalityForRobot(next, base));
+    if (!r.ok || !r.personality) throw new Error(ERRORS[r.error ?? ""] ?? r.error ?? "Kunde inte spara");
+    setP({ ...DEFAULTS, ...r.personality }); setSaved({ ...DEFAULTS, ...r.personality });
+  };
   const save = () => connection.requestConnection(async () => {
+    if (!raw) return;
     setBusy(true);
-    try {
-      const { proximity_threshold_min, wake_min_peak, wake_threshold_milli, ...base } = p;
-      const editable = { ...base, ...(wakeTuningSupported ? { wake_threshold_milli: wake_threshold_milli ?? 490 } : {}), ...(wakePeakSupported ? { wake_min_peak: wake_min_peak ?? 1500 } : {}) };
-      const { proximity_control, proximity_threshold, ...noProximity } = editable;
-      const supported = proximitySupported ? editable : noProximity;
-      const { wake_word, ...noWake } = supported;
-      const { status_text, listening_waves, eyebrows, cheeks, ...legacy } = noWake;
-      const { start_backlog_speed, ...withoutBacklog } = supported;
-      const r = await robot.savePersonality(wakeSupported ? (typeof saved?.start_backlog_speed === "number" ? supported : withoutBacklog) : appearanceSupported ? noWake : legacy);
-      if (!r.ok || !r.personality) { toast.error(ERRORS[r.error ?? ""] ?? r.error ?? "Kunde inte spara"); return; }
-      setP({ ...DEFAULTS, ...r.personality }); setSaved({ ...DEFAULTS, ...r.personality }); toast.success("Sparat – gäller direkt på roboten");
-    } catch (e) { fail(e); } finally { setBusy(false); }
+    try { await persist(p, raw); toast.success("Sparat – gäller direkt på roboten"); }
+    catch (e) { fail(e); } finally { setBusy(false); }
   });
+  /** Profile card: send only the profile's part of what the page shows, onto the robot's current device settings. */
+  const sendLook = async () => {
+    const base = raw ? { raw, full: { ...DEFAULTS, ...raw } } : await fetchPersonality();
+    await persist(applyLook(base.full, pickLook(p), base.raw), base.raw);
+  };
   const showOnRobot = () => connection.requestConnection(async () => {
     try { await robot.emotion(ROBOT_EMOTION[state]); } catch (e) { fail(e); }
   });
@@ -96,6 +109,9 @@ export function PersonalityPage() {
   const eye = p.eye[state];
 
   return <div className="space-y-6">
+    <PersonalityProfiles reactions={reactions} currentLook={() => (raw ? pickLook(p) : undefined)}
+      previewLook={(look) => setP((x) => applyLook(x, look, raw ?? x))} sendLook={sendLook} />
+    <ReactionsEditor state={reactions} />
     <div className="flex flex-wrap items-center gap-2">
       <Button variant="outline" disabled={busy} onClick={load}><Download />{connection.connected ? "Hämta från roboten" : "Anslut & hämta"}</Button>
       <Button disabled={busy || saved === null || !dirty} onClick={save}><Save />Spara på roboten</Button>

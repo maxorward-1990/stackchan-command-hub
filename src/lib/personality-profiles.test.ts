@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { applyLook, normalizeProfiles, personalityForRobot, pickLook, isPromptOnly, DEFAULT_PROFILES } from "./personality-profiles";
+import { STANDARD_REACTIONS } from "./reactions";
+import type { Personality } from "./gemini-robot";
+
+const robot: Personality = {
+  sleep_after_s: 45, screen_off_after_s: 30, sleep_face: true, awake_brightness: 127, sleep_brightness: 40,
+  subtitles: false, listen_cue: true, touch_menu: true, nod_on_start: false,
+  status_text: true, listening_waves: true, eyebrows: true, cheeks: true, wake_word: false,
+  proximity_control: false, proximity_threshold: 100, wake_min_peak: 1500, wake_threshold_milli: 460, start_backlog_speed: 4,
+  led: { neutral: "default", listening: "default", thinking: "default", speaking: "default", happy: "default", angry: "default", sleep: "default" },
+  eye: { neutral: "default", listening: "default", thinking: "default", speaking: "default", happy: "default", angry: "default", sleep: "default" },
+};
+
+describe("task 17 personality profiles", () => {
+  it("a profile holds the character, never device settings", () => {
+    const look = pickLook(robot);
+    expect(look.eye).toEqual(robot.eye);
+    expect(look.sleep_after_s).toBe(45);
+    expect(look.proximity_threshold).toBe(100);
+    for (const k of ["wake_word", "touch_menu", "awake_brightness", "sleep_brightness", "start_backlog_speed", "wake_threshold_milli"]) expect(look).not.toHaveProperty(k);
+  });
+  it("applying a profile keeps device settings and merges eye colours per state", () => {
+    const tuned = { ...robot, touch_menu: false, awake_brightness: 200 };
+    const next = applyLook(tuned, { subtitles: true, eye: { happy: "#FF0000" } as Personality["eye"], sleep_after_s: 600 });
+    expect(next.subtitles).toBe(true);
+    expect(next.sleep_after_s).toBe(600);
+    expect(next.eye.happy).toBe("#FF0000");
+    expect(next.eye.sleep).toBe("default");
+    expect(next.touch_menu).toBe(false);
+    expect(next.awake_brightness).toBe(200);
+  });
+  it("does not add settings the robot's firmware lacks", () => {
+    const { proximity_control: _a, proximity_threshold: _b, ...old } = robot;
+    const next = applyLook({ ...robot }, { proximity_control: true }, old);
+    expect(next.proximity_control).toBe(false);
+    expect(personalityForRobot(robot, old)).not.toHaveProperty("proximity_control");
+  });
+  it("sends only what the firmware reported", () => {
+    const { wake_word: _w, status_text: _s, start_backlog_speed: _b, wake_min_peak: _p, wake_threshold_milli: _t, ...v46 } = robot;
+    const out = personalityForRobot(robot, v46);
+    for (const k of ["wake_word", "status_text", "eyebrows", "start_backlog_speed", "wake_min_peak", "wake_threshold_milli"]) expect(out).not.toHaveProperty(k);
+    expect(personalityForRobot(robot, robot).wake_threshold_milli).toBe(460);
+    expect(personalityForRobot({ ...robot, proximity_threshold_min: 5 }, robot)).not.toHaveProperty("proximity_threshold_min");
+  });
+  it("keeps old prompt-only profiles and drops broken entries", () => {
+    const list = normalizeProfiles([{ id: "a", name: "Gammal", system: "S", persona: "P" }, null, { name: "utan id" },
+      { id: "b", name: "Ny", system: "", persona: "", reactions: STANDARD_REACTIONS(), look: { subtitles: true, wake_word: true } }]);
+    expect(list.map((p) => p.id)).toEqual(["a", "b"]);
+    expect(isPromptOnly(list[0]!)).toBe(true);
+    expect(list[1]!.reactions?.heard.gesture).toBe("nod");
+    expect(list[1]!.look).toEqual({ subtitles: true });
+    expect(normalizeProfiles("trasig")).toBe(DEFAULT_PROFILES);
+  });
+});
