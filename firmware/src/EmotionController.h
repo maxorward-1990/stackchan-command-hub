@@ -1,7 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
-class M5Canvas;
+#include <M5GFX.h>
 
 // Non-blocking robot-side emotion/effect preset controller.
 // Gemini should call high-level emotion names; this controller owns smooth LED effects.

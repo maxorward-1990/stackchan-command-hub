@@ -6,7 +6,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <FS.h>
-class M5Canvas;
+#include <M5GFX.h>
 
 namespace FaceImages {
 void begin(fs::FS& fs);
