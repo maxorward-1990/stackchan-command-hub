@@ -62,16 +62,56 @@ if ($Mode -eq 'send' -and $Command.Count -eq 0) { throw 'send needs at least one
 if ($Seconds -le 0) { $Seconds = if ($Mode -eq 'send') { 10 } elseif ($PSBoundParameters.ContainsKey('Seconds')) { 0 } else { 60 } }
 
 $out = Join-Path $LogDir ("robot-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
-$sp = New-Object System.IO.Ports.SerialPort $Port, $Baud, 'None', 8, 'One'
-# ESP32-S3 USB-Serial-JTAG resets on RTS=1/DTR=0. Windows may keep the line state of the previous program
-# (Chrome leaves DTR=1/RTS=1); opening with both off could drop DTR before RTS and reboot the robot.
-# DTR=1/RTS=0 is reachable from every state without passing RTS=1/DTR=0, and closing then gives 0/0.
-$sp.DtrEnable = $true
-$sp.RtsEnable = $false
-$sp.Encoding = New-Object System.Text.UTF8Encoding($false)
-$sp.ReadTimeout = 300
-$sp.NewLine = "`n"
-try { $sp.Open() } catch { throw "Could not open $Port (is Command Hub or another program connected?): $($_.Exception.Message)" }
+# ESP32-S3 USB-Serial-JTAG resets on RTS=1/DTR=0 and enters ROM download mode when DTR=1 as RTS falls.
+# .NET SerialPort.Open() first applies a DCB with DTR off and RTS as Windows left it (often on), then raises
+# DTR: exactly that reset/download sequence. So open with Win32 directly and set DTR=1/RTS=0 in the first and
+# only SetCommState; DTR=1/RTS=0 is reachable from every line state without passing RTS=1/DTR=0.
+Add-Type -TypeDefinition @'
+using System; using System.IO; using System.Text; using System.Collections.Generic;
+using System.ComponentModel; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
+public class RobotPort : IDisposable {
+  [StructLayout(LayoutKind.Sequential)] struct DCB { public uint DCBlength, BaudRate, Flags; public ushort wReserved, XonLim, XoffLim;
+    public byte ByteSize, Parity, StopBits; public sbyte XonChar, XoffChar, ErrorChar, EofChar, EvtChar; public ushort wReserved1; }
+  [StructLayout(LayoutKind.Sequential)] struct COMMTIMEOUTS { public uint ReadInterval, ReadMultiplier, ReadConstant, WriteMultiplier, WriteConstant; }
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+  static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sec, uint disposition, uint flags, IntPtr template);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetCommState(SafeFileHandle h, ref DCB d);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetCommState(SafeFileHandle h, ref DCB d);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetCommTimeouts(SafeFileHandle h, ref COMMTIMEOUTS t);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool ReadFile(SafeFileHandle h, byte[] b, uint n, out uint read, IntPtr o);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool WriteFile(SafeFileHandle h, byte[] b, uint n, out uint written, IntPtr o);
+  SafeFileHandle h; byte[] buf = new byte[4096]; List<byte> pending = new List<byte>();
+  public RobotPort(string port, int baud) {
+    h = CreateFile(@"\\.\" + port, 0xC0000000, 0, IntPtr.Zero, 3, 0, IntPtr.Zero);
+    if (h.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+    DCB d = new DCB(); d.DCBlength = (uint)Marshal.SizeOf(d);
+    if (!GetCommState(h, ref d)) Fail();
+    d.BaudRate = (uint)baud; d.ByteSize = 8; d.Parity = 0; d.StopBits = 0;
+    d.Flags = 0x1 | (1u << 4);  // fBinary, DTR_CONTROL_ENABLE, RTS_CONTROL_DISABLE, no flow control
+    if (!SetCommState(h, ref d)) Fail();
+    COMMTIMEOUTS t = new COMMTIMEOUTS();  // read: return at once with data, else after 300 ms; write: give up after 2 s
+    t.ReadInterval = uint.MaxValue; t.ReadMultiplier = uint.MaxValue; t.ReadConstant = 300; t.WriteConstant = 2000;
+    if (!SetCommTimeouts(h, ref t)) Fail();
+  }
+  void Fail() { int e = Marshal.GetLastWin32Error(); h.Dispose(); throw new Win32Exception(e); }
+  public void Write(string s) {
+    byte[] b = new UTF8Encoding(false).GetBytes(s); uint n;
+    if (!WriteFile(h, b, (uint)b.Length, out n, IntPtr.Zero) || n != b.Length) throw new IOException("USB write timed out (" + n + "/" + b.Length + " bytes)");
+  }
+  // One line without CR, or null when no complete line arrived within ~300 ms.
+  public string ReadLine() {
+    while (true) {
+      int i = pending.IndexOf(10);
+      if (i >= 0) { string line = Encoding.UTF8.GetString(pending.GetRange(0, i).ToArray()); pending.RemoveRange(0, i + 1); return line.TrimEnd((char)13); }
+      uint n; if (!ReadFile(h, buf, (uint)buf.Length, out n, IntPtr.Zero)) throw new Win32Exception(Marshal.GetLastWin32Error());
+      if (n == 0) return null;
+      for (int k = 0; k < n; k++) pending.Add(buf[k]);
+    }
+  }
+  public void Dispose() { h.Dispose(); }
+}
+'@
+try { $sp = New-Object RobotPort $Port, $Baud } catch { throw "Could not open $Port (is Command Hub or another program connected?): $($_.Exception.InnerException.Message)" }
 
 $writer = New-Object System.IO.StreamWriter($out, $false, (New-Object System.Text.UTF8Encoding($false)))
 $writer.AutoFlush = $true
@@ -95,8 +135,8 @@ $deadline = if ($Seconds -gt 0) { (Get-Date).AddSeconds($Seconds) } else { [date
 $lines = 0
 try {
   while ((Get-Date) -lt $deadline) {
-    try { $line = $sp.ReadLine() } catch [System.TimeoutException] { continue }
-    $line = $line.TrimEnd("`r")
+    $line = $sp.ReadLine()
+    if ($null -eq $line) { continue }
     Write-Log $line
     $lines++
     if ($Mode -eq 'send') {
@@ -109,7 +149,7 @@ try {
   }
 } finally {
   $writer.Close()
-  $sp.Close()
+  $sp.Dispose()
   if ($pending.Count -gt 0) { Write-Output "# no answer for: $($pending.Keys -join ', ')" }
   Write-Output "# $lines lines saved to $out"
 }
