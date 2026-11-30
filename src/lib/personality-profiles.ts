@@ -89,3 +89,14 @@ export function normalizeProfiles(raw: unknown): Profile[] {
 
 /** True when the profile still holds only prompts (made before task 17). */
 export const isPromptOnly = (p: Profile) => !p.reactions && !p.look;
+
+/**
+ * Profiles made in the preview hub that the main hub lacks (by id, and by name so a copied profile is not
+ * added twice); main's own profiles always win. Preview storage is only read, never changed.
+ */
+export function profilesMissingFrom(main: Profile[], previewRaw: unknown): Profile[] {
+  if (!Array.isArray(previewRaw)) return [];
+  const ids = new Set(main.map((p) => p.id));
+  const names = new Set(main.map((p) => p.name.trim().toLowerCase()));
+  return normalizeProfiles(previewRaw).filter((p) => !ids.has(p.id) && !names.has(p.name.trim().toLowerCase()));
+}

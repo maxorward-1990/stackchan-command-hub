@@ -12,3 +12,7 @@ export function readStored(key: string): string | null {
 export function writeStored(key: string, value: string): void {
   try { localStorage.setItem(storageKey(key), value); } catch { /* storage full or blocked */ }
 }
+/** Main hub only: reads what the preview build stored, so the owner can copy it over on request (never written). */
+export function readPreviewStored(key: string): string | null {
+  try { return localStorage.getItem(storageKey(key, true)); } catch { return null; }
+}

@@ -8,7 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useLocal } from "@/lib/use-local";
 import { robot } from "@/lib/gemini-robot";
-import { DEFAULT_PROFILES, isPromptOnly, migrateLanguagePrompt, normalizeProfiles, type Profile, type ProfileLook } from "@/lib/personality-profiles";
+import { IS_PREVIEW, readPreviewStored } from "@/lib/app-storage";
+import { DEFAULT_PROFILES, isPromptOnly, migrateLanguagePrompt, normalizeProfiles, profilesMissingFrom, type Profile, type ProfileLook } from "@/lib/personality-profiles";
 import { FACE_KEYS, FACE_LABELS, FACE_MAX_BASE64, sendFaces, type FaceKey, type ProfileFaces } from "@/lib/face-images";
 import { fitJpeg } from "@/lib/jpeg-fit";
 import type { RobotReactions } from "./ReactionsEditor";
@@ -38,6 +39,11 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
   const [faces, setFaces] = useState<ProfileFaces>({});
   const [progress, setProgress] = useState("");
   const current = profiles.find((p) => p.id === selected);
+  /** Main hub only: profiles saved in the preview hub (separate storage) that are not here yet. */
+  const fromPreview = (() => {
+    if (IS_PREVIEW) return [];
+    try { return profilesMissingFrom(profiles, JSON.parse(readPreviewStored("sc.profiles") ?? "null")); } catch { return []; }
+  })();
 
   useEffect(() => {
     if (!connection.connected || promptsRead) return;
@@ -97,6 +103,10 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
     <CardHeader><CardTitle>Profiler</CardTitle>
       <CardDescription>En profil är en hel karaktär: instruktioner, reaktioner i samtal och utseende (ögon, lampor, sovskärm, ansiktsdetaljer, egna ansiktsbilder, undertext, ljudsignal, nick, handstyrning och tider för vila). Väckningsord, pekmeny, ljusstyrka och starttempo hör till roboten och ändras inte av en profil. Profilerna sparas i webbläsaren.</CardDescription></CardHeader>
     <CardContent className="space-y-4">
+      {fromPreview.length > 0 && <div className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
+        <span>Profiler som bara finns i preview-versionen: {fromPreview.map((p) => p.name).join(", ")}.</span>
+        <Button size="sm" variant="outline" onClick={() => { store([...profiles, ...fromPreview]); toast.success(`${fromPreview.length} profil(er) hämtade från preview`); }}>
+          <Plus />Hämta till den här hubben</Button></div>}
       <div className="flex flex-wrap gap-2" role="group" aria-label="Profiler">
         {profiles.map((p) => (
           <div key={p.id} className={`flex items-center rounded-md border ${p.id === selected ? "border-primary bg-secondary" : ""}`}>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyLook, normalizeProfiles, personalityForRobot, pickLook, isPromptOnly, DEFAULT_PROFILES } from "./personality-profiles";
+import { applyLook, normalizeProfiles, profilesMissingFrom, personalityForRobot, pickLook, isPromptOnly, DEFAULT_PROFILES } from "./personality-profiles";
 import { STANDARD_REACTIONS } from "./reactions";
 import type { Personality } from "./gemini-robot";
 
@@ -61,5 +61,18 @@ describe("task 17 part 2 profile faces", () => {
     expect(p?.faces).toEqual({ angry: pic });
     const [q] = normalizeProfiles([{ id: "b", name: "B", system: "", persona: "", faces: { sleep: "nope" } }]);
     expect(q).not.toHaveProperty("faces");
+  });
+});
+
+describe("profilesMissingFrom", () => {
+  it("returns preview profiles the main hub lacks, by id and name, with their faces", () => {
+    const ms = { id: "ms1", name: "Michael Scott", system: "s", persona: "p", faces: { angry: "/9j/AAA" } };
+    const dup = { id: "other-id", name: "skrivbordsassistent", system: "x", persona: "y" };
+    const out = profilesMissingFrom(DEFAULT_PROFILES, [...DEFAULT_PROFILES, ms, dup, { broken: true }]);
+    expect(out.map((p) => p.name)).toEqual(["Michael Scott"]);
+  });
+  it("ignores missing or broken preview storage", () => {
+    expect(profilesMissingFrom(DEFAULT_PROFILES, null)).toEqual([]);
+    expect(profilesMissingFrom(DEFAULT_PROFILES, "x")).toEqual([]);
   });
 });
