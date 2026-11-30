@@ -17,6 +17,8 @@
 // It intentionally stores secrets without ever returning their values over HTTP.
 class WebConfigServer {
  public:
+  // Called after /api/runtime saved speaker_volume, so the new volume is heard at once (set by main.cpp).
+  std::function<void(uint8_t)> onSpeakerVolume;
   // Basic-auth check usable from other servers (camera stream on port 81).
   bool checkAuthHeader(const String& authorization);
   struct Config {

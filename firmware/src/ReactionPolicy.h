@@ -67,6 +67,15 @@ struct Queue {
     n = k;
   }
 };
+// v101: "heard" and "answer" close together give one motion, not two. A reaction gesture still waiting
+// (heard/thinking, not started) is replaced by the answer gesture; while a reaction motion is still running
+// (incl. lowering a lift) the answer gesture is skipped. No answer gesture leaves the waiting one alone.
+enum class AnswerMotion : uint8_t { Queue, ReplaceWaiting, Skip };
+inline AnswerMotion answerMotion(uint8_t answerGesture, bool reactionWaiting, bool reactionMoving) {
+  if (!answerGesture) return AnswerMotion::Queue;
+  if (reactionMoving) return AnswerMotion::Skip;
+  return reactionWaiting ? AnswerMotion::ReplaceWaiting : AnswerMotion::Queue;
+}
 // Wrap-safe: a timestamp taken after `now` (same loop) is never "expired".
 inline bool waitedTooLong(uint32_t now, uint32_t since) {
   return static_cast<int32_t>(now - since) > static_cast<int32_t>(pendingMaxMs);

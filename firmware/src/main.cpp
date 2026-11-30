@@ -28,6 +28,7 @@
 #include <esp_heap_caps.h>
 #include "TodoStore.h"
 #include "PerfMonitor.h"
+#include "LoopStallPolicy.h"
 #include "SensorMonitor.h"
 #include "RobotApps.h"
 static void serialHelp();
@@ -571,6 +572,7 @@ static void setupMenuAndBluetooth() {
   h.api = [](bool post, const char* path, const String& body) { return routeApi(post, String(path), body); };
   h.getVolume = []() { return g_speaker_volume; };
   h.setVolume = [](uint8_t v) { g_speaker_volume = v; applySpeakerVolume(); };
+  webConfig.onSpeakerVolume = [](uint8_t v) { g_speaker_volume = v; applySpeakerVolume(); };
   h.onOpen = []() { RobotApps::stop(); DeskApp::stopFullscreen(); FocusApp::leaveFullscreen(); gemini.stopConversation(); servoGestures.queueGesture("center_head"); };
   h.onClose = []() { emotion.setEmotion("neutral"); emotion.forceRedraw(); g_last_human_activity_ms = millis(); };
   h.bleAtBoot = bleAtBoot;
@@ -624,6 +626,7 @@ static void pollBluetooth() {
 }
 
 // Conversation, menu, camera, diagnostics or an internet worker own the robot: apps must not start now.
+static void stallMark(const char* step) { LoopStallPolicy::tracker().mark(step, millis()); }  // v101 task 5
 static bool robotBusy() {
   // v86: a warm idle session (connected, mic off, after a turn) does not own the robot; apps may start.
   return (gemini.isReady() && !gemini.warmIdle()) || gemini.isConnecting() || gemini.continuousConversation() || gemini.isRecording() || gemini.canInterrupt() || gemini.toolPending() || AudioDiagnostics::busy() || TouchMenu::active() || CameraStream::active() || WebResearch::busy() || InternetVisual::busy() || SmartHome::busy();
@@ -632,7 +635,9 @@ void loop() {
   PerfMonitor::loopStart();
   uint32_t loopStarted = micros();
   M5StackChan.update();
+  stallMark("m5_update");
   RingLog::loop();  // v100: SD shares SPI with the LCD, so only the main loop writes
+  stallMark("ringlog");
 
   uint32_t now = millis();
   if (M5.BtnPWR.isPressed()) {
@@ -650,8 +655,11 @@ void loop() {
   }
 
   pollSerialConsole();
+  stallMark("serial");
   pollBluetooth();
+  stallMark("bluetooth");
   gemini.loop();
+  stallMark("gemini");
   static bool audioWasBusy = false;
   if (audioWasBusy && !AudioDiagnostics::busy()) emotion.setEmotion("neutral");
   audioWasBusy = AudioDiagnostics::busy();
@@ -659,11 +667,16 @@ void loop() {
   DeskApp::update(gemini.isReady() || gemini.isConnecting() || gemini.continuousConversation() || gemini.isRecording() || gemini.canInterrupt() || gemini.toolPending() || AudioDiagnostics::busy() || TouchMenu::active() || CameraStream::active() || WebResearch::busy() || InternetVisual::busy() || SmartHome::busy());
   FocusApp::update(gemini.isReady() || gemini.isConnecting() || gemini.continuousConversation() || gemini.isRecording() || gemini.canInterrupt() || gemini.toolPending() || AudioDiagnostics::busy() || TouchMenu::active() || CameraStream::active() || WebResearch::busy() || InternetVisual::busy() || SmartHome::busy());
   if (appWasFull && !DeskApp::fullscreen() && !FocusApp::fullscreen()) { emotion.forceRedraw(); g_last_human_activity_ms = millis(); }
+  stallMark("desk_focus");
   RobotApps::loop(robotBusy());
+  stallMark("apps");
   emotion.loop();
+  stallMark("emotion");
   { PerfMonitor::Scope timing(PerfMonitor::Services);
     servoGestures.loop();
+    stallMark("servo");
     webConfig.loop();
+    stallMark("web");
     // v39: knock to wake, pick-up/tip-over reactions; own servo/speaker motion is ignored.
     using SensorPolicy::Motion;
     bool convActive = gemini.continuousConversation() || gemini.isRecording() || gemini.isSpeaking();
@@ -689,6 +702,7 @@ void loop() {
   if (!streamServerStarted && WiFi.status() == WL_CONNECTED) {
     streamServerStarted = CameraStream::begin(camera, [](const String& a) { return webConfig.checkAuthHeader(a); });
   }
+  stallMark("sensors");
   CameraStream::setVoiceBusy(gemini.isSpeaking() || AudioDiagnostics::busy());
   static bool streamWasActive = false;
   bool streamActive = CameraStream::active();
@@ -902,6 +916,7 @@ void loop() {
     emotion.setEmotion("sleep");
     servoGestures.queueGesture("center_head");
   }
+  stallMark("loop_rest");
   PerfMonitor::record(PerfMonitor::Loop, micros() - loopStarted);
   PerfMonitor::report(gemini.queuedAudioMs(), gemini.audioUnderruns(), gemini.audioChunksDropped(),
                       gemini.audioBackpressureWaitMs(), M5.Speaker.isPlaying(1),

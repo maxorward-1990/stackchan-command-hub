@@ -24,6 +24,8 @@
 #include "ScreenImage.h"
 #include "Personality.h"
 #include "PerfMonitor.h"
+#include "LoopStallPolicy.h"
+#include "RingLog.h"
 #include "WsTransportPolicy.h"
 #include "LiveSetupPolicy.h"
 #include "LiveSetupMemory.h"
@@ -514,6 +516,7 @@ void GeminiLiveProbe::sendSetup() {
     JsonDocument toolDoc(&allocator);
     if (!serviceMicDuringSetup()) return;
     DeserializationError toolErr = deserializeJson(toolDoc, tool_bridge_->functionDeclarationsJson());
+    LoopStallPolicy::tracker().mark("setup_tools", millis());
     if (!serviceMicDuringSetup()) return;
     if (!toolErr && toolDoc.is<JsonArray>()) {
       for (JsonVariant v : toolDoc.as<JsonArray>()) {
@@ -560,6 +563,7 @@ void GeminiLiveProbe::sendSetup() {
   if (memory_ && !DiagnosticMode::active()) {  // v83: diagnosis turns must not inherit the last real conversation
     if (!serviceMicDuringSetup()) return;
     String activeContext = memory_->buildActiveDialogueContext(LiveSetupPolicy::activeMemoryBytes);
+    LoopStallPolicy::tracker().mark("setup_memory", millis());
     if (!serviceMicDuringSetup()) return;
     activeContext.trim();
     if (activeContext.length()) {
@@ -589,6 +593,7 @@ void GeminiLiveProbe::sendSetup() {
     disconnect(true, "error"); return;
   }
   sys["parts"][0]["text"] = instruction.c_str();
+  LoopStallPolicy::tracker().mark("setup_instruction", millis());
   const size_t bytes = measureJson(doc);
   if (doc.overflowed() || !LiveSetupPolicy::validPacket(bytes)) {
     last_error_ = "setup_json_psram_or_size_failed";
@@ -604,6 +609,7 @@ void GeminiLiveProbe::sendSetup() {
       static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
       static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
       static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+  LoopStallPolicy::tracker().mark("setup_serialize", millis());
   if (!wsSend(out.c_str(), bytes)) {
     last_error_ = "setup_enqueue_failed"; disconnect(true, "error");
   }
@@ -1016,6 +1022,9 @@ void GeminiLiveProbe::recordAndSendAudioChunk() {
   {
     const uint32_t nowCall = millis();  // v95: longest main-loop gap while connecting (diagnostic)
     if (!isReady() && last_mic_call_ms_ && nowCall - last_mic_call_ms_ > capture_gap_max_ms_) capture_gap_max_ms_ = nowCall - last_mic_call_ms_;
+    const char* step; uint32_t stepMs;  // v101 task 5: name the slowest step of a long gap while connecting
+    if (LoopStallPolicy::tracker().take(last_mic_call_ms_ ? nowCall - last_mic_call_ms_ : 0, !isReady(), nowCall, step, stepMs))
+      RingLog::note("[STALL] connecting mic_gap_ms=%lu slowest=%s step_ms=%lu\n", static_cast<unsigned long>(nowCall - last_mic_call_ms_), step, static_cast<unsigned long>(stepMs));
     last_mic_call_ms_ = nowCall;
   }
   while (LiveSessionPolicy::queueMoreCaptures(mic_queued_, ending)) {
@@ -1695,11 +1704,13 @@ void GeminiLiveProbe::react(uint8_t event) {
     if (reaction_thinking_ || reaction_answered_ || end_session_requested_) return;
     reaction_thinking_ = true; reaction_heard_ = true;
   }
+  bool answerReactionMoving = false;
   if (event == Answer) {
     if (reaction_answered_ || end_session_requested_) return;
     reaction_answered_ = true;
     reaction_queue_.dropLift();
     if (tool_bridge_ && tool_bridge_->settleLift()) reaction_moving_ = true;
+    answerReactionMoving = reaction_moving_;  // a reaction gesture or the lift settle is (about to be) moving
   }
   // v96: the goodbye reaction runs when end_session is requested, before the farewell line;
   // finishTurn() only reacts after the session if that did not happen.
@@ -1718,6 +1729,14 @@ void GeminiLiveProbe::react(uint8_t event) {
   } else if (r.emotion && emotion_) {
     emotion_->setTalkOverlay(event == Answer && speaking_);  // a face during speech keeps the talking mouth
     emotion_->setEmotion(kEmotions[r.emotion]);
+  }
+  if (r.gesture && event == Answer) {
+    const AnswerMotion m = answerMotion(r.gesture, !reaction_queue_.empty(), answerReactionMoving);
+    if (m == AnswerMotion::Skip) { Serial.println("[REAKTION] answer gesture skipped (reaction motion running)"); return; }
+    if (m == AnswerMotion::ReplaceWaiting) {
+      Serial.printf("[REAKTION] answer gesture replaces waiting %s\n", kGestures[reaction_queue_.front()]);
+      reaction_queue_.clear();
+    }
   }
   if (r.gesture) {
     if (reaction_queue_.empty()) reaction_gesture_ms_ = millis();

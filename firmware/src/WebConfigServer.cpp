@@ -1014,7 +1014,9 @@ void WebConfigServer::handleRuntimeSave() {
   out["ok"] = ok;
   out["saved"] = kRuntimeConfigPath;
   out["gateway_config_synced"] = gatewayOk;
-  out["apply"] = "reboot_required";
+  // v101: volume applies at once, mic gain/noise filter at the next listen (the mic restarts per turn),
+  // voice/VAD/languages at the next Gemini session; only Wi-Fi/web/model/gateway changes need a restart.
+  out["apply"] = "volume_now_mic_next_listen_voice_next_session";
   out["speaker_volume"] = cfg["speaker_volume"] | 200;
   out["mic_magnification"] = cfg["mic_magnification"] | 16;
   out["mic_noise_filter_level"] = cfg["mic_noise_filter_level"] | 0;
@@ -1035,6 +1037,11 @@ void WebConfigServer::handleRuntimeSave() {
   M5.Mic.config(micCfg);
   out["mic_apply"] = "immediate_and_persisted";
   out["gemini_voice"] = cfg["gemini_voice"] | "Puck";
+  if (ok) {
+    gemini_.setVoiceName(String(cfg["gemini_voice"] | "Puck"));
+    if (onSpeakerVolume) onSpeakerVolume(static_cast<uint8_t>(out["speaker_volume"] | 200));
+  }
+  out["speaker_volume_apply"] = "immediate";
   out["speech_languages"] = cfg["speech_languages"] | "sv-en";
   if (ok) gemini_.setSpeechLanguages(String(cfg["speech_languages"] | "sv-en"));
   out["language_apply"] = "next_gemini_session";

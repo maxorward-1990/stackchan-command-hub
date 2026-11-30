@@ -159,7 +159,7 @@ export function RobotSettings() {
 
       <Card>
         <CardHeader><CardTitle className="text-base">Ljud, röst & lyssning</CardTitle>
-          <CardDescription>{rt ? "Spara och starta om för att allt ska gälla." : "Klicka \"Hämta från roboten\" först."}</CardDescription></CardHeader>
+          <CardDescription>{rt ? "Från v101 gäller volymen direkt när du sparar, mikrofon och brusfilter vid nästa lyssning och röst och lyssning vid nästa samtal. Äldre firmware behöver omstart." : "Klicka \"Hämta från roboten\" först."}</CardDescription></CardHeader>
         {rt && (
           <CardContent className="space-y-5">
             <div className="grid gap-5 md:grid-cols-2">

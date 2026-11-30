@@ -36,5 +36,10 @@ int main() {
   q.clear(); q.push(Nod); q.push(Lift); q.dropLift(); assert(q.n == 1 && q.front() == Nod && q.g[1] == 0);
   // v92 bug: the pending time was read before the gesture was queued and wrapped to "expired".
   assert(!waitedTooLong(1000, 1005) && !waitedTooLong(7000, 1000) && waitedTooLong(7001, 1000));
+  // v101: one motion when heard and answer coincide.
+  assert(answerMotion(Nod, false, false) == AnswerMotion::Queue);
+  assert(answerMotion(Nod, true, false) == AnswerMotion::ReplaceWaiting);
+  assert(answerMotion(Nod, true, true) == AnswerMotion::Skip && answerMotion(Nod, false, true) == AnswerMotion::Skip);
+  assert(answerMotion(None, true, true) == AnswerMotion::Queue);  // nothing to add: the waiting heard gesture plays
   return 0;
 }
