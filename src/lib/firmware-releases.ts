@@ -22,6 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
+  { id: "v103", experimental: true, version: "custom-v103", file: "/firmware/v103-app.bin", md5: "fff803a9d3256a092e2eb4b1e41522dc", size: 3202096, kind: "app", date: "2026-11-30",
+    parts: [
+      { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
+      { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
+    ],
+    notes: ["Egen bild per känsla i profilerna (neutral, lyssnar, tänker, tittar, pratar, glad, hittade, arg, fel, sover)", "bilden visas i stället för det ritade ansiktet, undertext ovanpå", "Använd profil skickar och byter bilderna", "Byggd av GitHub från commit ca4543e", "v84 är fortfarande rekommenderad tills v103 testats på roboten"] },
   { id: "v102", experimental: true, version: "custom-v102", file: "/firmware/v102-app.bin", md5: "8e677a7c298d2de08484621e55de7aa5", size: 3196080, kind: "app", date: "2026-11-30",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
