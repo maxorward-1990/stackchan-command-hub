@@ -26,22 +26,23 @@ const base = () => {
   return p.replace(/\/$/, "");
 };
 
-async function call<T = Record<string, unknown>>(path: string, body?: unknown): Promise<T> {
+async function call<T = Record<string, unknown>>(path: string, body?: unknown, timeoutMs?: number): Promise<T> {
+  const extra = timeoutMs ? [timeoutMs] : [];
   const method = body === undefined ? "GET" : "POST";
   if (serialConnected()) {
     if (method === "POST") logger(`→ USB ${path} ${requestSummary(path, body)}`);
-    const { status, data } = await serialApi(method, path, body);
+    const { status, data } = await serialApi(method, path, body, ...extra);
     if (status >= 400) { logger(`✗ USB ${path}: ${status}`); throw new Error(`Roboten svarade ${status}: ${JSON.stringify(data).slice(0, 120)}`); }
     return data as T;
   }
   if (bluetoothConnected()) {
     if (method === "POST") logger(`→ BT ${path} ${requestSummary(path, body)}`);
-    const { status, data } = await bluetoothApi(method, path, body);
+    const { status, data } = await bluetoothApi(method, path, body, ...extra);
     if (status >= 400) { logger(`✗ BT ${path}: ${status}`); throw new Error(`Roboten svarade ${status}: ${JSON.stringify(data).slice(0, 120)}`); }
     return data as T;
   }
   if (method === "POST") logger(`→ ${path} ${requestSummary(path, body)}`);
-  const init: RequestInit = { method, signal: AbortSignal.timeout(8000) };
+  const init: RequestInit = { method, signal: AbortSignal.timeout(timeoutMs ?? 8000) };
   if (body !== undefined) { init.headers = { "Content-Type": "application/json" }; init.body = JSON.stringify(body); }
   let r: Response;
   try { r = await fetch(`${base()}${path}`, init); }
@@ -216,6 +217,10 @@ export const robot = {
     return call("/api/led", { mode, r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 });
   },
   dialogues: () => call<{ dialogues_preview?: string; note?: string }>("/api/memory/dialogues"),
+  /** Clears the dialogue memory sent to Gemini: the robot summarizes it with Gemini, then moves its active-memory marker
+   *  (the SD transcript is kept; nothing is cleared if the summary fails; 409 active_context_empty = already empty). */
+  clearConversationMemory: () =>
+    call<{ ok: boolean; message?: string; error?: string }>("/api/memory/summarize", {}, 60000),
   /** v100: SD ring log of key events (wake, touch interrupts, resets); needs an SD card. */
   ringLog: (body?: { lines?: number; clear?: boolean }) =>
     call<{ ok: boolean; sd?: boolean; enabled?: boolean; boot?: number; log?: string; file_bytes?: number; cleared?: boolean; error?: string }>("/api/log", body),
