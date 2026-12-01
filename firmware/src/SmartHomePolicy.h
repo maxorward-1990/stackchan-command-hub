@@ -216,6 +216,36 @@ inline int selectScene(const std::vector<Scene>& scenes, const std::string& name
   }
   return -1;
 }
+// v105: "tänd/släck <X>" when no device is called X but the owner has a scene "<X> på"/"<X> av"
+// (or on/off), e.g. Smart Life bridge scenes "Main på"/"Main av". Returns the scene index, or -1
+// when none or more than one scene fits. Words for lamps/fillers are ignored on both sides; a
+// target word may be a prefix of the scene word (>= 3 letters: "hall" -> "Hallamporna på").
+inline bool onWord(const std::string& w) { return oneOf(w, {"pa", "on", "tand", "tant"}); }
+inline bool offWord(const std::string& w) { return oneOf(w, {"av", "off", "slack", "slackt"}); }
+inline int sceneForSwitch(const std::vector<Scene>& scenes, const std::string& target, bool on) {
+  std::vector<std::string> want;
+  for (const auto& w : tokens(target)) if (!lightWord(w) && !fillerWord(w) && !onWord(w) && !offWord(w) && !allWord(w)) want.push_back(w);
+  if (want.empty()) return -1;
+  int exact = -1, prefix = -1, exactCount = 0, prefixCount = 0;
+  for (size_t i = 0; i < scenes.size(); ++i) {
+    auto n = tokens(scenes[i].name);
+    if (n.size() < 2 || !(on ? onWord(n.back()) : offWord(n.back()))) continue;
+    std::vector<std::string> base;
+    for (size_t k = 0; k + 1 < n.size(); ++k) if (!lightWord(n[k]) && !fillerWord(n[k])) base.push_back(n[k]);
+    if (base.size() != want.size()) continue;
+    bool same = true, fits = true;
+    for (size_t k = 0; k < want.size(); ++k) {
+      if (base[k] == want[k]) continue;
+      same = false;
+      if (!(want[k].size() >= 3 && base[k].compare(0, want[k].size(), want[k]) == 0)) fits = false;
+    }
+    if (same) { exact = static_cast<int>(i); ++exactCount; }
+    else if (fits) { prefix = static_cast<int>(i); ++prefixCount; }
+  }
+  if (exactCount == 1) return exact;   // an exact name wins over prefix matches
+  if (exactCount == 0 && prefixCount == 1) return prefix;
+  return -1;  // none or ambiguous: let Gemini ask
+}
 inline int hueFor(const std::string& color);
 // "" when the scene may be stored, else a stable error name.
 inline std::string sceneError(const Scene& s) {

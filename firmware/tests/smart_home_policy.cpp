@@ -70,6 +70,25 @@ int main() {
     assert(selectScene(sc, "disco") == -1 && selectScene(sc, "") == -1);
     assert(selectScene(sc, "kör kvällsmys") == 0);
     assert(selectScene(sc, "scenen") == -1);                           // filler only matches nothing
+    // v105: owner's Smart Life bridge scenes; "tänd main lights" has no device but a "Main på" scene.
+    std::vector<Scene> br;
+    for (const char* n : {"Hallamporna på", "Hallampor av", "Main på", "Main av", "Sovrummet på", "Sovrummet av", "Work on", "Work off"})
+      assert(upsertScene(br, {n, {{"Outdoor Remote Socket GP120", "on", "", 0}}}).empty());
+    std::vector<Device> owner = {{"a","Outdoor Remote Socket GP120","cz"},{"b","Bedroom Close Switch","cz"},{"c","Hallway Entry Filament","dj"}};
+    assert(selectTargetsMulti(owner, "main lights").empty());          // why the fallback is needed
+    assert(sceneForSwitch(br, "main lights", true) == 2);
+    assert(sceneForSwitch(br, "Main", false) == 3);
+    assert(sceneForSwitch(br, "main belysningen", false) == 3);
+    assert(sceneForSwitch(br, "sovrummet", true) == 4 && sceneForSwitch(br, "sovrummet", false) == 5);
+    assert(sceneForSwitch(br, "hall", true) == 0 && sceneForSwitch(br, "hall", false) == 1);   // prefix
+    assert(sceneForSwitch(br, "work lights", false) == 7);              // English on/off suffix
+    assert(sceneForSwitch(br, "lights", true) == -1 && sceneForSwitch(br, "all", false) == -1);  // never whole house
+    assert(sceneForSwitch(br, "kitchen", true) == -1 && sceneForSwitch(br, "ma", true) == -1);   // unknown / too short
+    assert(sceneForSwitch(br, "main sovrummet", true) == -1);           // two rooms: not a single scene
+    std::vector<Scene> amb;
+    for (const char* n : {"Main på", "Mainroom på"}) assert(upsertScene(amb, {n, {{"x", "on", "", 0}}}).empty());
+    assert(sceneForSwitch(amb, "main", true) == 0);                      // exact word wins over prefix "Mainroom"
+    assert(sceneForSwitch(amb, "mai", true) == -1);                      // two prefix matches: ambiguous
     // local scene validation and storage rules
     assert(sceneError({"Mys", {{"Work LED", "brightness", "", 30}, {"Kitchen LED", "color", "blå", 0}}}).empty());
     assert(sceneError({"", {{"Work LED", "on", "", 0}}}) == "scene_name_missing");

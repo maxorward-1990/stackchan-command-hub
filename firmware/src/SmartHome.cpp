@@ -17,6 +17,7 @@
 #include <esp_heap_caps.h>
 #include "RingLog.h"
 #include "WebResearchMemory.h"
+#include "WakeWord.h"
 
 namespace SmartHome {
 using SmartHomePolicy::Device;
@@ -207,7 +208,7 @@ static SmartHomePolicy::Scene sceneFromJson(JsonVariantConst o) {
   return sc;
 }
 
-static bool perform(const Job& job, const String& id, const String& secret, JsonDocument& out) {
+static bool perform(const Job& jobIn, const String& id, const String& secret, JsonDocument& out) {
   out["ok"] = false; out["provider"] = "tuya";
   if (id.isEmpty() || secret.isEmpty()) { out["error"] = "tuya_keys_missing"; return false; }
   if (WiFi.status() != WL_CONNECTED) { out["error"] = "wifi_offline"; return false; }
@@ -220,7 +221,7 @@ static bool perform(const Job& job, const String& id, const String& secret, Json
   if (!ensureToken(client, id, secret, token, err)) { out["error"] = err; return false; }
   std::vector<Device> list;
   if (lock()) { list = devices; unlock(); }
-  if (job.list || list.empty()) {
+  if (jobIn.list || list.empty()) {
     std::vector<Device> fresh;
     if (!fetchDevices(client, id, secret, token, fresh, err)) {
       if (err == "tuya_token_invalid" && lock()) { accessToken = ""; unlock(); }
@@ -231,6 +232,15 @@ static bool perform(const Job& job, const String& id, const String& secret, Json
   }
   std::vector<SmartHomePolicy::Scene> sceneList;
   if (lock()) { sceneList = scenes; unlock(); }
+  Job job = jobIn;
+  if (!job.list && (job.action == "on" || job.action == "off") &&
+      SmartHomePolicy::selectTargetsMulti(list, job.target.c_str()).empty()) {
+    int s = SmartHomePolicy::sceneForSwitch(sceneList, job.target.c_str(), job.action == "on");
+    if (s >= 0) {  // v105: "tänd main" -> the owner's scene "Main på"
+      Serial.printf("SmartHome: %s via scene\n", job.action.c_str());
+      job.action = "scene"; job.target = sceneList[s].name.c_str();
+    }
+  }
   if (job.action == "scene" && !job.list) {
     int i = SmartHomePolicy::selectScene(sceneList, job.target.c_str());
     out["action"] = "scene"; out["target"] = job.target;
@@ -309,6 +319,9 @@ static bool perform(const Job& job, const String& id, const String& secret, Json
 static void runJob() {
   Job job; String id, secret; uint32_t token = 0;
   if (lock()) { job = pendingJob; id = clientId; secret = clientSecret; token = pendingToken; unlock(); }
+  // v105: Hub/USB jobs can start while idle WakeNet still holds ~40 KB internal RAM; the main loop
+  // releases it once busy() is true. Wait briefly so the first TLS handshake does not stall 8 s.
+  for (int i = 0; i < 30 && WakeWord::listening(); ++i) vTaskDelay(pdMS_TO_TICKS(50));
   const unsigned internalBefore = static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   uint32_t started = millis();
   jobDeadlineMs = (started + SmartHomePolicy::jobBudgetMs) | 1u;
