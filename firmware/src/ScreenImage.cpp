@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "ScreenImage.h"
 #include "DeskApp.h"
 #include "FocusApp.h"
@@ -109,13 +110,18 @@ bool showInformation(JsonVariantConst content) {
  if (y < 0) { clear(); return false; }
  y += 8;
  if (type == "bars") {
+   double largest = 0;
+   for (auto item : items) largest = std::max(largest, item["value"].as<double>());
+   const double scale = DisplayPolicy::barScale(largest);
+   const bool percent = DisplayPolicy::barPercent(scale);
    for (auto item : items) {
      String label = item["label"] | "";
-     label += " " + String(item["value"].as<double>(), 1) + "%";
+     const double v = item["value"].as<double>();
+     label += " " + String(v, (percent || v < 100) && v != static_cast<long long>(v) ? 1 : 0) + (percent ? "%" : "");
      y = wrap(label, y, d.height()-18);
      if (y < 0 || y+12 > d.height()-4) { clear(); return false; }
      d.drawRect(8,y,d.width()-16,8,TFT_WHITE);
-     d.fillRect(9,y+1,static_cast<int>((d.width()-18)*item["value"].as<double>()/100),6,TFT_GREEN);
+     d.fillRect(9,y+1,static_cast<int>((d.width()-18)*v/scale),6,TFT_GREEN);
      y += 16;
    }
  } else if (wrap(text, y, d.height()-8) < 0) { clear(); return false; }

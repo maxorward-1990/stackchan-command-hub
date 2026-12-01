@@ -16,5 +16,11 @@ inline size_t pageIndex(unsigned elapsedMs, size_t lineCount) {
 inline bool textFits(size_t title, size_t text) {
   return title <= maxTitle && text > 0 && text <= maxText;
 }
-inline bool barValue(double value) { return std::isfinite(value) && value >= 0 && value <= 100; }
+// v104: any non-negative number up to 1e9; values above 100 are drawn relative to the largest bar
+// (Gemini sent populations like 980, which used to fail and flash the error face).
+constexpr double maxBarValue = 1e9;
+inline bool barValue(double value) { return std::isfinite(value) && value >= 0 && value <= maxBarValue; }
+/** Bars are percentages (scale 100, "%" shown) unless some value exceeds 100; then scale = largest value. */
+inline double barScale(double largest) { return largest > 100 ? largest : 100; }
+inline bool barPercent(double scale) { return scale <= 100; }
 }

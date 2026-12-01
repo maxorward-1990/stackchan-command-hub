@@ -6,6 +6,7 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include "TlsCleanup.h"
+#include "WebResearchMemory.h"
 #include <WiFi.h>
 #include <time.h>
 #include <freertos/FreeRTOS.h>
@@ -138,7 +139,7 @@ static bool perform(const String& name, JsonVariantConst args, JsonDocument& res
   }
   response["error"] = "unknown_internet_tool"; return false;
 }
-static void worker(void*) {
+static void runOnce() {
   xSemaphoreTake(mutex, portMAX_DELAY);
   String name = pendingName, arguments = pendingArgs;
   uint32_t token = pendingToken;
@@ -161,7 +162,15 @@ static void worker(void*) {
   }
   xSemaphoreGive(mutex);
   free(jpeg); // Includes cancelled image downloads; never draw them.
-  vTaskDelete(nullptr);
+}
+// v104: one reusable worker with its 24 KiB stack in PSRAM (like WebResearch). The old per-call
+// xTaskCreate stack came from internal RAM and left esp-aes without DMA memory for Commons TLS.
+// This worker never writes flash/NVS.
+static void worker(void*) {
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    runOnce(); // All per-request objects are destroyed before waiting again.
+  }
 }
 bool start(const String& name, JsonVariantConst args) {
   if (name != "lookup_wikipedia" && name != "search_internet_images" && name != "show_internet_image") return false;
@@ -173,11 +182,14 @@ bool start(const String& name, JsonVariantConst args) {
   completedResult = ""; pendingName = name; pendingArgs = "";
   serializeJson(args, pendingArgs); // Own arguments before the WebSocket document disappears.
   xSemaphoreGive(mutex);
-  // ESP-IDF's task size is bytes. TLS never executes on the 8KiB loopTask stack.
-  if (xTaskCreate(worker, "internet-visual", 24576, nullptr, 1, nullptr) != pdPASS) {
+  // TLS never executes on the 8KiB loopTask stack. No internal-RAM fallback (see worker()).
+  static TaskHandle_t task = nullptr;
+  if (!task && WebResearchMemory::createWorker(worker, &task, "internet-visual") != pdPASS) {
+    Serial.println("[SEARCH] error=visual_worker_allocation_failed stack_memory=psram");
     xSemaphoreTake(mutex, portMAX_DELAY); state.dispatchFailed(); xSemaphoreGive(mutex);
     return false;
   }
+  xTaskNotifyGive(task);
   return true;
 }
 bool takeResult(String& result) {

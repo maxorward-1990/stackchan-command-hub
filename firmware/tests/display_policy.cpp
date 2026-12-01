@@ -9,7 +9,12 @@ int main() {
   assert(DisplayPolicy::barValue(0));
   assert(DisplayPolicy::barValue(100));
   assert(!DisplayPolicy::barValue(-1));
-  assert(!DisplayPolicy::barValue(101));
+  assert(DisplayPolicy::barValue(101));
+  assert(DisplayPolicy::barValue(980));
+  assert(!DisplayPolicy::barValue(2e9));
+  assert(!DisplayPolicy::barValue(std::numeric_limits<double>::infinity()));
+  assert(DisplayPolicy::barScale(40) == 100 && DisplayPolicy::barPercent(100));
+  assert(DisplayPolicy::barScale(980) == 980 && !DisplayPolicy::barPercent(980));
   assert(!DisplayPolicy::barValue(std::numeric_limits<double>::quiet_NaN()));
   assert(DisplayPolicy::panelHeight == 70);
   assert(DisplayPolicy::pageIndex(0, 7) == 0);

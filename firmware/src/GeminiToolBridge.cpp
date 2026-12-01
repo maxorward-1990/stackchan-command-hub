@@ -211,7 +211,7 @@ String GeminiToolBridge::functionDeclarationsJson() {
 
   auto image = arr.add<JsonObject>();
   image["name"] = "show_information";
-  image["description"] = "Show requested information on the 320x240 robot screen: concise text, a list or percentage bar chart. Generate the content for the user's request, never substitute a fixed picture. Keep title under 30 characters and text under 250 characters; lists at most 6 short labels, bar charts at most 4. If display fails, shorten and retry. For longer information show successive screens only when the user requests the next part. For photos or illustrations use search_internet_images and show_internet_image.";
+  image["description"] = "Show requested information on the 320x240 robot screen: concise text, a list or bar chart. Generate the content for the user's request, never substitute a fixed picture. Keep title under 30 characters and text under 250 characters; lists at most 6 short labels, bar charts at most 4. If display fails, shorten and retry. For longer information show successive screens only when the user requests the next part. For photos or illustrations use search_internet_images and show_internet_image.";
   auto iparams = image["parameters"].to<JsonObject>();
   iparams["type"] = "object";
   auto props = iparams["properties"].to<JsonObject>();
@@ -224,7 +224,7 @@ String GeminiToolBridge::functionDeclarationsJson() {
   entry["type"] = "object";
   entry["properties"]["label"]["type"] = "string";
   entry["properties"]["value"]["type"] = "number";
-  entry["properties"]["value"]["description"] = "Percentage from 0 to 100 for bars; omit for lists. Do not invent data.";
+  entry["properties"]["value"]["description"] = "Number for bars: a percentage 0-100, or any non-negative amount (bars are scaled to the largest value); omit for lists. Do not invent data.";
   entry["required"].add("label");
   iparams["required"].add("type");
   for (const char* name : {"lookup_wikipedia", "search_internet_images"}) {
@@ -574,7 +574,7 @@ GeminiToolBridge::LocalStatus GeminiToolBridge::handleLocal(
     }
     String prompt = "This is one frame from my StackChan camera. Answer concisely and practically in the user's language. User question: ";
     prompt += question;
-    bool sent = gemini_->sendImageTurn(imageBase64, prompt);
+    bool sent = gemini_->sendImageTurn(imageBase64, prompt, false);
     // The bright white looking LEDs are useful only while the camera is actively
     // capturing/sending. Once the still image is handed to Gemini Live, switch
     // to thinking so the white assist light cannot stick through the later
@@ -584,7 +584,7 @@ GeminiToolBridge::LocalStatus GeminiToolBridge::handleLocal(
     response["image_sent_to_current_gemini_session"] = sent;
     response["jpeg_bytes"] = camera_.lastJpegBytes();
     response["base64_bytes"] = camera_.lastBase64Bytes();
-    response["message"] = sent ? "Snapshot was sent to the current Gemini Live conversation for visual analysis." : "Failed to send snapshot into Gemini Live.";
+    response["message"] = sent ? "The snapshot is now in this conversation as the latest user image. Answer the user's question from it now, concisely and in the user's language." : "Failed to send snapshot into Gemini Live.";
     return sent ? LocalStatus::Handled : LocalStatus::Error;
   }
 
