@@ -22,6 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
+  { id: "v104", experimental: true, version: "custom-v104", file: "/firmware/v104-app.bin", md5: "c3309339765c73381ae972b2593e72f0", size: 3202816, kind: "app", date: "2026-12-01",
+    parts: [
+      { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
+      { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
+    ],
+    notes: ["Bildsökning (Commons) fungerar igen: Wikipedia/bildtråden använder PSRAM", "Kamerasvar klipps inte längre av", "Stapeldiagram tar riktiga tal och skalas automatiskt", "Skrivna frågor behåller svarsspråket efter webbsökning", "Byggd av GitHub från commit e337947", "v103 är fortfarande rekommenderad tills v104 testats på roboten"] },
   { id: "v103", version: "custom-v103", file: "/firmware/v103-app.bin", md5: "fff803a9d3256a092e2eb4b1e41522dc", size: 3202096, kind: "app", date: "2026-11-30",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
