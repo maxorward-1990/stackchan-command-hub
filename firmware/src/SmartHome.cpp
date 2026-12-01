@@ -14,6 +14,9 @@
 #include <vector>
 #include <esp_sntp.h>
 #include <FS.h>
+#include <esp_heap_caps.h>
+#include "RingLog.h"
+#include "WebResearchMemory.h"
 
 namespace SmartHome {
 using SmartHomePolicy::Device;
@@ -303,12 +306,13 @@ static bool perform(const Job& job, const String& id, const String& secret, Json
   return done.size() > 0;
 }
 
-static void worker(void*) {
+static void runJob() {
   Job job; String id, secret; uint32_t token = 0;
   if (lock()) { job = pendingJob; id = clientId; secret = clientSecret; token = pendingToken; unlock(); }
+  const unsigned internalBefore = static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
   uint32_t started = millis();
   jobDeadlineMs = (started + SmartHomePolicy::jobBudgetMs) | 1u;
-  JsonDocument out; perform(job, id, secret, out);
+  { JsonDocument out; perform(job, id, secret, out);  // TLS client and HTTP objects end inside perform()
   jobDeadlineMs = 0;
   uint32_t duration = millis() - started; secret = "";
   out["duration_ms"] = duration;
@@ -321,20 +325,39 @@ static void worker(void*) {
                     lastOk, lastError.c_str(), static_cast<unsigned long>(duration), static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
     }
     unlock();
-  }
+  } }
+  // v105: key event on the robot's SD ring log, so a heap leak in this path is visible after normal use.
+  RingLog::note("[HOME] op=%s ok=%d ms=%lu internal_before=%u internal_after=%u internal_largest=%u\n",
+                job.list ? "list" : job.action.c_str(), lastOk ? 1 : 0, static_cast<unsigned long>(lastDurationMs), internalBefore,
+                static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
   workerAlive = false;
-  vTaskDelete(nullptr);
+}
+
+// v105: one reusable worker whose stack is in PSRAM (like WebResearch/InternetVisual). The old per-job
+// xTaskCreate + vTaskDelete took 10 KiB internal RAM per job (failing while WakeNet was loaded) and lost
+// ~3.2 KiB internal RAM per job for good (measured 2026-12-01: 62.6K -> 31.7K over 10 list calls).
+// This worker never writes flash/NVS (scenes are saved by handleScenes on the web task).
+static TaskHandle_t workerTask = nullptr;
+static void worker(void*) {
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    runJob();
+  }
 }
 
 static bool startJob(const Job& job) {
   if (!lock()) return false;
   if (!optedIn || clientId.isEmpty() || clientSecret.isEmpty() || workerAlive || !state.start(pendingToken)) { unlock(); return false; }
   pendingJob = job; result = ""; workerAlive = true; cancelRequested = false; unlock();
-  if (xTaskCreate(worker, "smart-home", 10240, nullptr, 1, nullptr) != pdPASS) {
+  // No internal-RAM fallback: Live TLS/AES and WakeNet need that heap.
+  if (!workerTask && WebResearchMemory::createWorker(worker, &workerTask, "smart-home") != pdPASS) {
     workerAlive = false;
     if (lock()) { state.dispatchFailed(); lastError = "smart_home_worker_allocation_failed"; unlock(); }
+    Serial.println("SmartHome: error=smart_home_worker_allocation_failed stack_memory=psram");
     return false;
   }
+  xTaskNotifyGive(workerTask);
   return true;
 }
 
