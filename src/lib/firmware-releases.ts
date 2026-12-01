@@ -22,6 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
+  { id: "v105", experimental: true, version: "custom-v105", file: "/firmware/v105-app.bin", md5: "8892826b8bfbf5bf797ed64197b399e4", size: 3204464, kind: "app", date: "2026-12-01",
+    parts: [
+      { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
+      { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
+    ],
+    notes: ["Lampstyrning läcker inte längre minne (väckordet slutade fungera efter 10–15 lampkommandon)", "tänd/släck <namn> kör scenen '<namn> på/av' när ingen lampa heter så (t.ex. Main)", "lampstyrning från Hub/USB fungerar med väckordet på (0,6–1 s)", "varje lampkommando loggar minnet i Robotloggen ([HOME])", "Byggd av GitHub från commit 3e7c22e", "v103 är fortfarande rekommenderad tills v105 testats på roboten"] },
   { id: "v104", experimental: true, version: "custom-v104", file: "/firmware/v104-app.bin", md5: "c3309339765c73381ae972b2593e72f0", size: 3202816, kind: "app", date: "2026-12-01",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
