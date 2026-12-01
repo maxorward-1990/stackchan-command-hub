@@ -38,3 +38,4 @@ __pycache__/
 
 # Lokala Claude-inställningar
 .claude/settings.local.json
+.claude/worktrees/
