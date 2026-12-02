@@ -463,6 +463,7 @@ static void serialStatus() {
     (unsigned)gemini.micChunksSent(), gemini.lastMicRms(), gemini.lastMicPeak());
   Serial.printf("CMD status: search enabled=%d busy=%d diag=%s\n", WebResearch::enabled(), WebResearch::busy(), WebResearch::diagnostics().c_str());
 }
+static constexpr uint32_t kApiReplyTxTimeoutMs = 500;  // v106: see Verb::Api
 static void handleSerialCommand(const String& line) {
   using namespace SerialCommandPolicy;
   Command c = parse(std::string(line.c_str()));
@@ -495,7 +496,11 @@ static void handleSerialCommand(const String& line) {
       g_last_human_activity_ms = millis();
       String res = routeApi(c.method == "POST", String(c.path.c_str()), String(c.body.c_str()));
       // One line so Command Hub can match the reply: "API #id <status> <json>".
+      // v106: logging never waits for USB (tx timeout 0), but a reply was requested by a host that is reading,
+      // so let it wait for buffer space (bounded per stall); otherwise replies > 2 KB were cut off.
+      Serial.setTxTimeoutMs(kApiReplyTxTimeoutMs);
       Serial.printf("API #%s %s\n", c.id.c_str(), res.c_str());
+      Serial.setTxTimeoutMs(0);
       return;
     }
     default: Serial.println("CMD: unknown command"); serialHelp(); return;

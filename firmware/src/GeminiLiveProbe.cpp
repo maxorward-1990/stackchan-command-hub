@@ -5,6 +5,7 @@
 #include "GeminiLiveProbe.h"
 #include "RingLog.h"
 #include "SmartHomePolicy.h"
+#include "StopPhrasePolicy.h"
 #include "DiagnosticMode.h"
 #include "RobotApps.h"
 #include "ToolTogglePolicy.h"
@@ -165,6 +166,7 @@ void GeminiLiveProbe::disconnect(bool intentional, const char* finalEmotion) {
   resetMicQueue();
   end_session_requested_ = false; goodbye_reacted_ = false;
   end_session_requested_ms_ = 0;
+  local_stop_text_ = ""; local_stop_check_ms_ = 0;  // v106: never act on a previous session's words
   fragment_size_ = 0;
   free(fragment_buffer_); fragment_buffer_ = nullptr;
   pending_internet_id_ = "";
@@ -228,6 +230,21 @@ void GeminiLiveProbe::loop() {
     stopConversation();
     if (emotion_) emotion_->setEmotion("neutral");
     return;
+  }
+  if (local_stop_check_ms_ && millis() - local_stop_check_ms_ >= StopPhrasePolicy::kSettleMs) {
+    // v106: "Sluta lyssna" ends the session here instead of after Gemini's end_session call and spoken farewell
+    // (~4.6 s in the 2026-12-02 logs). Only whole stop utterances; never logs the words themselves.
+    const uint32_t settled = millis() - local_stop_check_ms_;
+    const bool stop = isReady() && StopPhrasePolicy::isStopUtterance(std::string(local_stop_text_.c_str()));
+    local_stop_text_ = ""; local_stop_check_ms_ = 0;
+    if (stop) {
+      const bool reacting = reactionsActive();
+      RingLog::note("[STOP] local stop phrase: session ended settle_ms=%lu model_end_session=%d\n",
+                    static_cast<unsigned long>(settled), end_session_requested_ ? 1 : 0);
+      disconnect(true, "sleep");
+      if (reacting) react(ReactionPolicy::Goodbye);  // nod with the sleep face, like a finished farewell
+      return;
+    }
   }
   serviceReactions();
   if (interrupt_pending_ && search_handoff_.waiting()) {
@@ -1951,6 +1968,10 @@ void GeminiLiveProbe::handleTranscription(JsonVariant serverContent) {
     Serial.printf("GeminiLive: input transcript chars=%u\n", static_cast<unsigned>(strlen(inputText)));
     logReadable("[DU]", inputText);
     rememberUtterance(inputText);  // v82
+    if (!DiagnosticMode::active() && local_stop_text_.length() <= StopPhrasePolicy::kMaxChars) {
+      local_stop_text_ += ' '; local_stop_text_ += inputText;  // v106: checked in loop() once the utterance settled
+      local_stop_check_ms_ = millis() | 1;
+    }
     RobotApps::onUserWords(inputText);  // v85: "om användaren säger" app triggers
     if (!DiagnosticMode::active()) memory_->appendDialogue("user", String(inputText), "live_input_transcription");
   }

@@ -19,5 +19,20 @@ assert loop.index('--pending;') < loop.index('lastCaptureMs = millis();') < loop
 # Problems reach the SD ring log from the main loop (WakeWord.cpp stays Serial-only for its host tests).
 assert 'RingLog' not in wake
 assert 'RingLog::note("[WAKE] problem=%s count=%lu' in main and 'WakeWord::problemCount() != wakeProblemsSeen' in main
+# ...but USB API replies (status/log/camera, often > 2 KB) wait for the reading host, then logging is non-blocking again.
+api = main.split('case Verb::Api: {', 1)[1].split('return;', 1)[0]
+assert api.index('Serial.setTxTimeoutMs(kApiReplyTxTimeoutMs);') < api.index('Serial.printf("API #%s %s') < api.index('Serial.setTxTimeoutMs(0);')
+assert 'static constexpr uint32_t kApiReplyTxTimeoutMs = 500;' in main
+# A bare stop utterance ("Sluta lyssna") ends the session locally once the transcript settled, before Gemini's farewell.
+probe = (root / 'src/GeminiLiveProbe.cpp').read_text(encoding='utf-8')
+loop = probe.split('void GeminiLiveProbe::loop() {', 1)[1].split('\n}\n', 1)[0]
+stop = loop.split('if (local_stop_check_ms_ && millis() - local_stop_check_ms_ >= StopPhrasePolicy::kSettleMs) {', 1)[1]
+assert stop.index('StopPhrasePolicy::isStopUtterance') < stop.index('disconnect(true, "sleep");') < stop.index('react(ReactionPolicy::Goodbye);')
+assert 'isReady() && StopPhrasePolicy::isStopUtterance' in stop
+assert '[STOP] local stop phrase: session ended settle_ms=%lu model_end_session=%d' in stop and 'local_stop_text_.c_str()));' in stop
+transcription = probe.split('void GeminiLiveProbe::handleTranscription(', 1)[1].split('\n}\n', 1)[0]
+assert 'local_stop_check_ms_ = millis() | 1;' in transcription and '!DiagnosticMode::active()' in transcription
+disconnect = probe.split('void GeminiLiveProbe::disconnect(', 1)[1].split('\n}\n', 1)[0]
+assert 'local_stop_text_ = ""; local_stop_check_ms_ = 0;' in disconnect
 assert 'custom-v106' in version
 print('v106 wiring ok')

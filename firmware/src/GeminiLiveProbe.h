@@ -192,6 +192,8 @@ class GeminiLiveProbe {
   bool mic_ready_for_speech_ = false;
   bool listening_cue_pending_ = false;
   bool end_session_requested_ = false;
+  String local_stop_text_;           // v106: input transcript of the current utterance (StopPhrasePolicy)
+  uint32_t local_stop_check_ms_ = 0;  // v106: last transcript chunk; checked after kSettleMs
   uint32_t record_started_ms_ = 0;
   uint32_t last_activity_ms_ = 0;
   uint32_t connect_started_ms_ = 0;
