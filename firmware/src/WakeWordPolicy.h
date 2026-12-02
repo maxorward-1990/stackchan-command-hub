@@ -29,6 +29,16 @@ inline bool micHeadroomFits(size_t internalLargestAfterShadow) { return internal
 // v106: a listening mic completes a 32 ms capture continuously; none for 2 s means the I2S/DMA path is dead.
 constexpr uint32_t kMicStallMs = 2000;
 inline bool micStalled(uint32_t now, uint32_t lastCaptureMs) { return now - lastCaptureMs >= kMicStallMs; }
+// v106 health: with two 32 ms captures queued, a main-loop pass longer than ~64 ms loses audio; >= 200 ms is
+// logged (at most once per 30 s) so a deaf wake word shows up in the ring log without USB.
+constexpr uint32_t kBigLoopGapMs = 200;
+constexpr uint32_t kGapReportEveryMs = 30000;
+constexpr uint32_t kChunkMs = 32;            // 512 samples at 16 kHz
+constexpr uint32_t kSummaryMinListenMs = 3000;  // shorter listening periods are not logged
+inline bool bigLoopGap(uint32_t gapMs) { return gapMs >= kBigLoopGapMs; }
+inline bool gapReportDue(uint32_t now, uint32_t lastReport) { return !lastReport || now - lastReport >= kGapReportEveryMs; }
+inline uint32_t expectedCaptures(uint32_t listenedMs) { return listenedMs / kChunkMs; }
+inline bool summaryWorthLogging(uint32_t listenedMs, bool detected) { return detected || listenedMs >= kSummaryMinListenMs; }
 
 struct Inputs {
   bool enabled = false;        // personality wake_word (default off)

@@ -34,7 +34,20 @@ bool shadowBlocked = false;
 const char* problem = "";
 void noteProblem(const char* what) { problem = what; ++problems; }
 
+// v106 health: captures processed vs. expected (one 32 ms chunk each) and main-loop gaps while listening,
+// summarised when listening ends; the main loop copies it to the SD ring log (deaf-after-USB diagnosis).
+uint32_t lastLoopMs = 0, maxGapMs = 0, bigGaps = 0, captures = 0, lastBigGapReport = 0;
+bool detectedNow = false;
+Summary summary{};
+bool summaryReady = false;
+uint32_t gapToReport = 0;
+
 void release() {
+  if (running) {
+    summary.listenedMs = millis() - startedMs; summary.captures = captures; summary.maxGapMs = maxGapMs;
+    summary.bigGaps = bigGaps; summary.detected = detectedNow; summaryReady = true;
+  }
+  lastLoopMs = maxGapMs = bigGaps = captures = 0; detectedNow = false;
   uint32_t t0 = millis();
   while (M5.Mic.isRecording() && millis() - t0 < 300) vTaskDelay(pdMS_TO_TICKS(5));
   if (M5.Mic.isRunning()) M5.Mic.end();
@@ -141,6 +154,8 @@ void begin() {
 bool available() { return wn != nullptr && modelName != nullptr; }
 
 bool listening() { return running; }
+bool takeSummary(Summary& out) { if (!summaryReady) return false; out = summary; summaryReady = false; return true; }
+uint32_t takeLoopGap() { const uint32_t g = gapToReport; gapToReport = 0; return g; }
 uint32_t problemCount() { return problems; }
 const char* lastProblem() { return problem; }
 uint32_t lastFailureMs() { return failMs; }
@@ -167,11 +182,23 @@ bool loop(bool mayListen) {
     running = true; startedMs = millis(); lastCaptureMs = startedMs;
     Serial.println("[WAKE] listening for \"Hi Stack Chan\"");
   }
+  {
+    const uint32_t nowLoop = millis();
+    if (lastLoopMs) {
+      const uint32_t gap = nowLoop - lastLoopMs;
+      if (gap > maxGapMs) maxGapMs = gap;
+      if (WakeWordPolicy::bigLoopGap(gap)) {
+        ++bigGaps;
+        if (WakeWordPolicy::gapReportDue(nowLoop, lastBigGapReport)) { lastBigGapReport = nowLoop | 1; gapToReport = gap; }
+      }
+    }
+    lastLoopMs = nowLoop;
+  }
   // Keep two captures queued; isRecording() reports how many are still pending.
   while (pending > 0 && static_cast<int>(M5.Mic.isRecording()) < pending) {
     int16_t* pcm = bufs[head];
     head = (head + 1) % kBufs; --pending;
-    lastCaptureMs = millis();
+    lastCaptureMs = millis(); ++captures;
     uint32_t t0 = micros();
     wakenet_state_t r = wn->detect(wnData, pcm);
     uint32_t detectUs = micros() - t0;
@@ -179,6 +206,7 @@ bool loop(bool mayListen) {
       int peak = 0;
       for (int i = 0; i < chunk; ++i) { int v = abs(pcm[i]); if (v > peak) peak = v; }
       uint32_t d0 = millis();
+      detectedNow = true;
       release();
       Serial.printf("[WAKE] detected word=%s threshold=%.3f detect_us=%lu peak=%d listened_ms=%lu release_ms=%lu\n",
                     wn->get_word_name(wnData, 1), wn->get_det_threshold(wnData, 1), static_cast<unsigned long>(detectUs), peak,

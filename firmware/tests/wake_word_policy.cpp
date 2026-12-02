@@ -26,5 +26,10 @@ int main() {
   // v106: the shadow is dropped when it leaves too little contiguous RAM for mic DMA; mic stall after 2 s, wrap-safe.
   assert(micHeadroomFits(17396) && micHeadroomFits(12288) && !micHeadroomFits(12287) && !micHeadroomFits(7412));
   assert(!micStalled(1999, 0) && micStalled(2000, 0) && !micStalled(500, UINT32_MAX - 1000) && micStalled(1000, UINT32_MAX - 1000));
+  // v106 health: >= 200 ms gaps, reported at most every 30 s (wrap-safe), expected 32 ms chunks, summary filter.
+  assert(!bigLoopGap(199) && bigLoopGap(200));
+  assert(gapReportDue(5, 0) && !gapReportDue(29999, 1) && gapReportDue(30001, 1) && gapReportDue(100, UINT32_MAX - 29900));
+  assert(expectedCaptures(3200) == 100 && expectedCaptures(31) == 0);
+  assert(summaryWorthLogging(100, true) && !summaryWorthLogging(2999, false) && summaryWorthLogging(3000, false));
   static_assert(kNearMissThresholdMilli < kDefaultThresholdMilli && kNearMissThresholdMilli >= 400);
 }

@@ -26,7 +26,7 @@ assert 'static constexpr uint32_t kApiReplyTxTimeoutMs = 500;' in main
 # A bare stop utterance ("Sluta lyssna") ends the session locally once the transcript settled, before Gemini's farewell.
 probe = (root / 'src/GeminiLiveProbe.cpp').read_text(encoding='utf-8')
 loop = probe.split('void GeminiLiveProbe::loop() {', 1)[1].split('\n}\n', 1)[0]
-stop = loop.split('if (local_stop_check_ms_ && millis() - local_stop_check_ms_ >= StopPhrasePolicy::kSettleMs) {', 1)[1]
+stop = loop.split('if (local_stop_check_ms_ && (local_stop_now_ || millis() - local_stop_check_ms_ >= StopPhrasePolicy::kSettleMs)) {', 1)[1]
 assert stop.index('StopPhrasePolicy::isStopUtterance') < stop.index('disconnect(true, "sleep");') < stop.index('react(ReactionPolicy::Goodbye);')
 assert 'isReady() && StopPhrasePolicy::isStopUtterance' in stop
 assert '[STOP] local stop phrase: session ended settle_ms=%lu model_end_session=%d' in stop and 'local_stop_text_.c_str()));' in stop
@@ -34,5 +34,12 @@ transcription = probe.split('void GeminiLiveProbe::handleTranscription(', 1)[1].
 assert 'local_stop_check_ms_ = millis() | 1;' in transcription and '!DiagnosticMode::active()' in transcription
 disconnect = probe.split('void GeminiLiveProbe::disconnect(', 1)[1].split('\n}\n', 1)[0]
 assert 'local_stop_text_ = ""; local_stop_check_ms_ = 0;' in disconnect
+end = probe.split('void GeminiLiveProbe::requestSessionEnd(', 1)[1].split('\n}\n', 1)[0]
+assert 'StopPhrasePolicy::isStopUtterance(std::string(local_stop_text_.c_str()))) local_stop_now_ = true;' in end
+# Wake health: a summary per listening period and rate-limited loop-gap lines reach the ring log.
+assert 'detectedNow = true;\n      release();' in wake and '++captures;' in wake
+assert 'WakeWord::takeSummary(wakeHealth) && WakeWordPolicy::summaryWorthLogging(' in main
+assert 'RingLog::note("[WAKE] health listened_ms=%lu captures=%lu expected=%lu max_gap_ms=%lu gaps_200ms=%lu detected=%d' in main
+assert 'RingLog::note("[WAKE] loop gap while listening ms=%lu' in main
 assert 'custom-v106' in version
 print('v106 wiring ok')

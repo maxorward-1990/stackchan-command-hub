@@ -194,6 +194,7 @@ class GeminiLiveProbe {
   bool end_session_requested_ = false;
   String local_stop_text_;           // v106: input transcript of the current utterance (StopPhrasePolicy)
   uint32_t local_stop_check_ms_ = 0;  // v106: last transcript chunk; checked after kSettleMs
+  bool local_stop_now_ = false;       // v106: Gemini's end_session confirmed the stop phrase: no settle wait
   uint32_t record_started_ms_ = 0;
   uint32_t last_activity_ms_ = 0;
   uint32_t connect_started_ms_ = 0;

@@ -166,7 +166,7 @@ void GeminiLiveProbe::disconnect(bool intentional, const char* finalEmotion) {
   resetMicQueue();
   end_session_requested_ = false; goodbye_reacted_ = false;
   end_session_requested_ms_ = 0;
-  local_stop_text_ = ""; local_stop_check_ms_ = 0;  // v106: never act on a previous session's words
+  local_stop_text_ = ""; local_stop_check_ms_ = 0; local_stop_now_ = false;  // v106: never act on old words
   fragment_size_ = 0;
   free(fragment_buffer_); fragment_buffer_ = nullptr;
   pending_internet_id_ = "";
@@ -231,12 +231,12 @@ void GeminiLiveProbe::loop() {
     if (emotion_) emotion_->setEmotion("neutral");
     return;
   }
-  if (local_stop_check_ms_ && millis() - local_stop_check_ms_ >= StopPhrasePolicy::kSettleMs) {
+  if (local_stop_check_ms_ && (local_stop_now_ || millis() - local_stop_check_ms_ >= StopPhrasePolicy::kSettleMs)) {
     // v106: "Sluta lyssna" ends the session here instead of after Gemini's end_session call and spoken farewell
     // (~4.6 s in the 2026-12-02 logs). Only whole stop utterances; never logs the words themselves.
     const uint32_t settled = millis() - local_stop_check_ms_;
     const bool stop = isReady() && StopPhrasePolicy::isStopUtterance(std::string(local_stop_text_.c_str()));
-    local_stop_text_ = ""; local_stop_check_ms_ = 0;
+    local_stop_text_ = ""; local_stop_check_ms_ = 0; local_stop_now_ = false;
     if (stop) {
       const bool reacting = reactionsActive();
       RingLog::note("[STOP] local stop phrase: session ended settle_ms=%lu model_end_session=%d\n",
@@ -1044,6 +1044,8 @@ void GeminiLiveProbe::requestSessionEnd(const String& reason) {
   continuous_conversation_ = false;
   if (realtime_recording_) stopRealtimeRecord();
   last_activity_ms_ = millis();
+  // v106: Gemini confirmed a bare stop phrase: end at the next loop pass instead of after the settle wait.
+  if (local_stop_check_ms_ && StopPhrasePolicy::isStopUtterance(std::string(local_stop_text_.c_str()))) local_stop_now_ = true;
   react(ReactionPolicy::Goodbye);  // v96: before the farewell line, not after the session ended
 }
 

@@ -885,6 +885,16 @@ void loop() {
           unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
           unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
     }
+    WakeWord::Summary wakeHealth;  // v106: deaf-after-USB diagnosis without USB attached
+    if (WakeWord::takeSummary(wakeHealth) && WakeWordPolicy::summaryWorthLogging(wakeHealth.listenedMs, wakeHealth.detected)) {
+      RingLog::note("[WAKE] health listened_ms=%lu captures=%lu expected=%lu max_gap_ms=%lu gaps_200ms=%lu detected=%d\n",
+          static_cast<unsigned long>(wakeHealth.listenedMs), static_cast<unsigned long>(wakeHealth.captures),
+          static_cast<unsigned long>(WakeWordPolicy::expectedCaptures(wakeHealth.listenedMs)),
+          static_cast<unsigned long>(wakeHealth.maxGapMs), static_cast<unsigned long>(wakeHealth.bigGaps), wakeHealth.detected ? 1 : 0);
+    }
+    if (const uint32_t gap = WakeWord::takeLoopGap()) {
+      RingLog::note("[WAKE] loop gap while listening ms=%lu (audio lost; max one line per 30 s)\n", static_cast<unsigned long>(gap));
+    }
     if (wokeNow) {
       DeskApp::stopFullscreen(); FocusApp::leaveFullscreen();
       woke = true; touched = true;
