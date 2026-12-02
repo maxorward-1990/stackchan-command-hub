@@ -31,6 +31,5 @@ int main() {
   assert(gapReportDue(5, 0) && !gapReportDue(29999, 1) && gapReportDue(30001, 1) && gapReportDue(100, UINT32_MAX - 29900));
   assert(expectedCaptures(3200) == 100 && expectedCaptures(31) == 0);
   assert(summaryWorthLogging(100, true) && !summaryWorthLogging(2999, false) && summaryWorthLogging(3000, false));
-  static_assert(2 * kCaptureChunks * kChunkMs >= 150, "two queued captures must outlast the measured ~120 ms loop passes");
   static_assert(kNearMissThresholdMilli < kDefaultThresholdMilli && kNearMissThresholdMilli >= 400);
 }

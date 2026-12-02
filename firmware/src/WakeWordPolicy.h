@@ -34,7 +34,6 @@ inline bool micStalled(uint32_t now, uint32_t lastCaptureMs) { return now - last
 constexpr uint32_t kBigLoopGapMs = 200;
 constexpr uint32_t kGapReportEveryMs = 30000;
 constexpr uint32_t kChunkMs = 32;            // 512 samples at 16 kHz
-constexpr int kCaptureChunks = 3;            // WakeNet chunks per mic capture: 2 queued captures = 192 ms of audio
 constexpr uint32_t kSummaryMinListenMs = 3000;  // shorter listening periods are not logged
 inline bool bigLoopGap(uint32_t gapMs) { return gapMs >= kBigLoopGapMs; }
 inline bool gapReportDue(uint32_t now, uint32_t lastReport) { return !lastReport || now - lastReport >= kGapReportEveryMs; }
