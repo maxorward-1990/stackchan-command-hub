@@ -22,12 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
-  { id: "v106", experimental: true, version: "custom-v106", file: "/firmware/v106-app.bin", md5: "69403edd7ab723fc2de4e7ca36a6d9c1", size: 3207872, kind: "app", date: "2026-12-02",
+  { id: "v106", experimental: true, version: "custom-v106", file: "/firmware/v106-app.bin", md5: "99361747b549e34269a3e8d8b412800b", size: 3207952, kind: "app", date: "2026-12-02",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
       { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
     ],
-    notes: ["Väckordet slutar inte lyssna efter att Command Hub eller USB-porten stängts", "Sluta lyssna, hejdå och god natt avslutar direkt med en nick", "Väckordets hälsa (ljud och loopglapp) syns i Robotloggen", "Väckordets nästan-träff-logg stängs av själv om mikrofonen inte får plats i minnet", "Byggd av GitHub från commit 788a39d", "v103 är fortfarande rekommenderad tills v106 testats på roboten"] },
+    notes: ["Väckordet slutar inte lyssna efter att Command Hub eller USB-porten stängts", "Väckordet hör nu allt ljud (tappade 20–42 %), färre missar", "Sluta lyssna, hejdå och god natt avslutar direkt med en nick", "Väckordets hälsa syns i Robotloggen", "Byggd av GitHub från commit fdf2d17", "v103 är fortfarande rekommenderad tills v106 testats på roboten"] },
   { id: "v105", experimental: true, version: "custom-v105", file: "/firmware/v105-app.bin", md5: "8892826b8bfbf5bf797ed64197b399e4", size: 3204464, kind: "app", date: "2026-12-01",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
