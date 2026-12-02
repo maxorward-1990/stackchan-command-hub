@@ -12,4 +12,6 @@ bool loop(bool mayListen);
 void stop();                  // release mic, model and PCM buffers (idempotent)
 uint32_t lastFailureMs();     // millis() of last start failure, 0 = none
 bool listening();
+uint32_t problemCount();       // v106: mic start failure / mic stall / near-miss shadow dropped
+const char* lastProblem();     // static string for the newest problem ("" = none)
 }

@@ -21,6 +21,14 @@ inline bool nearMissLogDue(uint32_t now, uint32_t lastLogMs) { return !lastLogMs
 // mic failed to start; only create the shadow if >= 30 KB internal RAM remains after the real model.
 constexpr size_t kShadowMinInternalFree = 30000;
 inline bool shadowFits(size_t internalFreeAfterModel) { return internalFreeAfterModel >= kShadowMinInternalFree; }
+// v106: on 2026-12-02 both models fitted (free >= 30 KB) but left internal_largest at 7412 after the shadow; the mic's
+// I2S DMA needs one contiguous block, so the mic delivered nothing and the wake word was silently deaf. Keep the
+// shadow only while the largest internal block stays >= 12 KiB (the main-loop start guard needs 8 KiB plus margin).
+constexpr size_t kMicMinLargestBlock = 12288;
+inline bool micHeadroomFits(size_t internalLargestAfterShadow) { return internalLargestAfterShadow >= kMicMinLargestBlock; }
+// v106: a listening mic completes a 32 ms capture continuously; none for 2 s means the I2S/DMA path is dead.
+constexpr uint32_t kMicStallMs = 2000;
+inline bool micStalled(uint32_t now, uint32_t lastCaptureMs) { return now - lastCaptureMs >= kMicStallMs; }
 
 struct Inputs {
   bool enabled = false;        // personality wake_word (default off)

@@ -13,7 +13,6 @@ assert 'WebResearchMemory::createWorker(worker, &workerTask, "smart-home")' in h
 assert 'ulTaskNotifyTake(pdTRUE, portMAX_DELAY);' in home and 'xTaskNotifyGive(workerTask);' in home
 # Every job leaves a heap trace on the SD ring log (no device names, no keys).
 assert 'RingLog::note("[HOME] op=%s ok=%d ms=%lu internal_before=%u internal_after=%u internal_largest=%u' in home
-assert 'custom-v105' in version
 print('v105 wiring ok')
 
 # "tänd/släck main" with no device called main falls back to the owner's scene "Main på"/"Main av".

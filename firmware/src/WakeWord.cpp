@@ -27,6 +27,12 @@ int16_t* bufs[kBufs] = {};
 int head = 0, pending = 0;
 bool running = false;
 uint32_t failMs = 0, startedMs = 0;
+// v106: last completed capture (stall detection), shadow blocked for this boot after it starved the mic,
+// and a problem counter the main loop copies to the SD ring log (this file stays Serial-only for host tests).
+uint32_t lastCaptureMs = 0, problems = 0;
+bool shadowBlocked = false;
+const char* problem = "";
+void noteProblem(const char* what) { problem = what; ++problems; }
 
 void release() {
   uint32_t t0 = millis();
@@ -79,14 +85,23 @@ bool load() {
       if (bufs[kBufs - 1]) {
         appliedNearMiss = Personality::get().wakeNearMissLog;
         const size_t internalFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-        if (appliedNearMiss && !WakeWordPolicy::shadowFits(internalFree)) {
+        if (appliedNearMiss && shadowBlocked) {
+          Serial.println("[WAKE] near-miss skipped for this boot (the mic stalled with it loaded)");
+        } else if (appliedNearMiss && !WakeWordPolicy::shadowFits(internalFree)) {
           Serial.printf("[WAKE] near-miss skipped internal_free=%u (needs %u for mic/TLS headroom)\n",
                         static_cast<unsigned>(internalFree), static_cast<unsigned>(WakeWordPolicy::kShadowMinInternalFree));
         } else if (appliedNearMiss) {
           shadow = wn->create(modelName, DET_MODE_95);
           const float t = WakeWordPolicy::kNearMissThresholdMilli / 1000.0f;
-          if (shadow && wn->set_det_threshold(shadow, t, 1)) {
+          const bool shadowOk = shadow && wn->set_det_threshold(shadow, t, 1);
+          const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+          if (shadowOk && WakeWordPolicy::micHeadroomFits(largest)) {
             Serial.printf("[WAKE] near-miss log on shadow_threshold=%.3f\n", wn->get_det_threshold(shadow, 1));
+          } else if (shadowOk) {
+            wn->destroy(shadow); shadow = nullptr;
+            noteProblem("near_miss_dropped_low_largest");
+            Serial.printf("[WAKE] near-miss dropped: internal_largest=%u after shadow (mic DMA needs %u)\n",
+                          static_cast<unsigned>(largest), static_cast<unsigned>(WakeWordPolicy::kMicMinLargestBlock));
           } else {
             if (shadow) { wn->destroy(shadow); shadow = nullptr; }
             Serial.println("[WAKE] near-miss shadow unavailable; wake word runs without it");
@@ -126,6 +141,8 @@ void begin() {
 bool available() { return wn != nullptr && modelName != nullptr; }
 
 bool listening() { return running; }
+uint32_t problemCount() { return problems; }
+const char* lastProblem() { return problem; }
 uint32_t lastFailureMs() { return failMs; }
 void stop() {
   const bool hadModel = wnData != nullptr;
@@ -143,17 +160,18 @@ bool loop(bool mayListen) {
     if (M5.Speaker.isPlaying()) return false;
     if (M5.Speaker.isRunning()) M5.Speaker.end();
     if (!wnData && !load()) return false;
-    if (!M5.Mic.begin()) { stop(); failMs = millis() | 1; Serial.println("[WAKE] mic start failed"); return false; }
+    if (!M5.Mic.begin()) { stop(); failMs = millis() | 1; noteProblem("mic_start_failed"); Serial.println("[WAKE] mic start failed"); return false; }
     // Do not call WakeNet clean(): this bundled histackchan model crashes in
     // its reset implementation (v50 LoadProhibited). The model
     // instance is recreated after pauses; completed captures below are always fresh.
-    running = true; startedMs = millis();
+    running = true; startedMs = millis(); lastCaptureMs = startedMs;
     Serial.println("[WAKE] listening for \"Hi Stack Chan\"");
   }
   // Keep two captures queued; isRecording() reports how many are still pending.
   while (pending > 0 && static_cast<int>(M5.Mic.isRecording()) < pending) {
     int16_t* pcm = bufs[head];
     head = (head + 1) % kBufs; --pending;
+    lastCaptureMs = millis();
     uint32_t t0 = micros();
     wakenet_state_t r = wn->detect(wnData, pcm);
     uint32_t detectUs = micros() - t0;
@@ -181,6 +199,19 @@ bool loop(bool mayListen) {
     int idx = (head + pending) % kBufs;
     if (!M5.Mic.record(bufs[idx], chunk, 16000)) break;
     ++pending;
+  }
+  const uint32_t now = millis();
+  if (WakeWordPolicy::micStalled(now, lastCaptureMs)) {
+    // v106: the mic is "running" but delivers nothing (e.g. no contiguous DMA RAM): never stay silently deaf.
+    const bool hadShadow = shadow != nullptr;
+    Serial.printf("[WAKE] mic stalled: no capture for %lu ms shadow=%d internal_free=%u internal_largest=%u\n",
+                  static_cast<unsigned long>(now - lastCaptureMs), hadShadow ? 1 : 0,
+                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+                  static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
+    noteProblem(hadShadow ? "mic_stalled_with_near_miss" : "mic_stalled");
+    stop();
+    if (hadShadow) shadowBlocked = true;  // retry at once without the shadow
+    else failMs = now | 1;                // otherwise back off like a start failure
   }
   return false;
 }

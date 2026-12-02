@@ -23,5 +23,8 @@ int main() {
   assert(nearMissLogDue(5000, 0) && !nearMissLogDue(6999, 5000) && nearMissLogDue(7000, 5000));
   assert(nearMissLogDue(1000, UINT32_MAX - 1000));
   assert(shadowFits(35000) && shadowFits(30000) && !shadowFits(29999) && !shadowFits(28000));
+  // v106: the shadow is dropped when it leaves too little contiguous RAM for mic DMA; mic stall after 2 s, wrap-safe.
+  assert(micHeadroomFits(17396) && micHeadroomFits(12288) && !micHeadroomFits(12287) && !micHeadroomFits(7412));
+  assert(!micStalled(1999, 0) && micStalled(2000, 0) && !micStalled(500, UINT32_MAX - 1000) && micStalled(1000, UINT32_MAX - 1000));
   static_assert(kNearMissThresholdMilli < kDefaultThresholdMilli && kNearMissThresholdMilli >= 400);
 }

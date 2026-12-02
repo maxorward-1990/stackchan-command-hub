@@ -252,6 +252,10 @@ void setup() {
   Serial.setRxBufferSize(8192);  // USB "api" lines carry up to ~6 KB of JSON
   Serial.setTxBufferSize(2048);  // one PERF line fits without waiting on the UART
   Serial.begin(115200);
+  // v106: never block the main loop on USB logging. After a host opened and closed COM5 (Hub tab, robot-log.ps1)
+  // the cable stays enumerated, nobody reads, and each print waited for the tx timeout: the wake word then missed
+  // ~8 of 11 attempts (2026-12-02 A/B test). With 0 ms unread output is dropped instead.
+  Serial.setTxTimeoutMs(0);
   // v57: before any Wi-Fi/TLS: large mbedTLS buffers in PSRAM, not fragmented internal RAM.
   TlsAllocator::install();
   M5StackChan.begin();
@@ -867,7 +871,16 @@ void loop() {
     if (wake_conv_end_ms) w.sinceConversationEndMs = nowW - wake_conv_end_ms;
     if (WakeWord::lastFailureMs()) w.sinceFailureMs = nowW - WakeWord::lastFailureMs();
     bool may = WakeWordPolicy::mayListen(w) && !touched;
-    if (WakeWord::loop(may)) {
+    const bool wokeNow = WakeWord::loop(may);
+    static uint32_t wakeProblemsSeen = 0;  // v106: wake-word mic problems go to the SD ring log
+    if (WakeWord::problemCount() != wakeProblemsSeen) {
+      wakeProblemsSeen = WakeWord::problemCount();
+      RingLog::note("[WAKE] problem=%s count=%lu internal_free=%u internal_largest=%u\n", WakeWord::lastProblem(),
+          static_cast<unsigned long>(wakeProblemsSeen),
+          unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+          unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
+    }
+    if (wokeNow) {
       DeskApp::stopFullscreen(); FocusApp::leaveFullscreen();
       woke = true; touched = true;
       emotion.setEmotion("listening");
