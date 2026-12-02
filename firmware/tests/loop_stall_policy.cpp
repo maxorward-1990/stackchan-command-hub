@@ -14,5 +14,17 @@ int main() {
   assert(!t.take(5000, false, 7000, n, ms));             // not connecting: not reported
   assert(t.take(400, true, 7400, n, ms) && !std::strcmp(n, "unknown") && ms == 0);  // no marks in window
   t.lastMs = 0xFFFFFF00u; t.mark("wrap", 0x100u); assert(t.worstMs == 0x200u);    // millis() wrap
+  // v106: per-step totals while the wake word listens; top three by total time, name identity by pointer.
+  LoopStallPolicy::StepStats st;
+  static const char* kLcd = "emotion"; static const char* kGap = "loop_start"; static const char* kWake = "wake";
+  st.add(kLcd, 42000); st.add(kGap, 50000); st.add(kWake, 8000); st.add(kLcd, 40000); st.add("serial", 100);
+  char buf[96];
+  assert(!std::strcmp(st.top(buf, sizeof buf), "emotion:82/42,loop_start:50/50,wake:8/8"));
+  assert(!std::strcmp(st.top(buf, sizeof buf, 1), "emotion:82/42"));
+  char tiny[12]; st.top(tiny, sizeof tiny); assert(!std::strcmp(tiny, ""));  // never overflows
+  for (int i = 0; i < 40; ++i) st.add(reinterpret_cast<const char*>(i + 1000), 1);  // bounded table
+  assert(st.n == LoopStallPolicy::StepStats::kMax);
+  st.reset(); assert(st.n == 0 && !std::strcmp(st.top(buf, sizeof buf), ""));
+  st.add(kWake, 3000); assert(!std::strcmp(st.top(buf, sizeof buf), "wake:3/3"));  // totals restart after reset
   return 0;
 }

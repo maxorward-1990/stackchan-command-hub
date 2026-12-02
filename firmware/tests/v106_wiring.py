@@ -8,7 +8,7 @@ version = (root / 'src/FirmwareVersion.h').read_text(encoding='utf-8')
 
 # After a host opened and closed COM5, prints waited on the USB tx timeout and the wake word missed most attempts.
 setup = main.split('void setup() {', 1)[1]
-assert setup.index('Serial.begin(115200);') < setup.index('Serial.setTxTimeoutMs(0);') < setup.index('TlsAllocator::install();')
+assert setup.index('beginSerialOnCore0();') < setup.index('Serial.setTxTimeoutMs(0);') < setup.index('TlsAllocator::install();')
 # The near-miss shadow is dropped when it leaves too little contiguous RAM for the mic's I2S DMA.
 assert 'WakeWordPolicy::micHeadroomFits(largest)' in wake and 'noteProblem("near_miss_dropped_low_largest")' in wake
 # A running mic without captures is detected, logged and restarted (without the shadow when it was loaded).
@@ -38,8 +38,13 @@ end = probe.split('void GeminiLiveProbe::requestSessionEnd(', 1)[1].split('\n}\n
 assert 'StopPhrasePolicy::isStopUtterance(std::string(local_stop_text_.c_str()))) local_stop_now_ = true;' in end
 # Wake health: a summary per listening period and rate-limited loop-gap lines reach the ring log.
 assert 'detectedNow = true;\n      release();' in wake and '++captures;' in wake
-assert 'WakeWord::takeSummary(wakeHealth) && WakeWordPolicy::summaryWorthLogging(' in main
-assert 'RingLog::note("[WAKE] health listened_ms=%lu captures=%lu expected=%lu max_gap_ms=%lu gaps_200ms=%lu detected=%d' in main
+assert 'if (WakeWord::takeSummary(wakeHealth)) {' in main and 'LoopStallPolicy::wakeSteps().reset();' in main
+# Per-step loop time while listening (where do ~104 ms per pass go?).
+assert main.index('stallMark("pre_wake");') < main.index('WakeWord::loop(may);') < main.index('stallMark("wake");')
+assert 'if (lastUs && WakeWord::listening()) LoopStallPolicy::wakeSteps().add(step, nowUs - lastUs);' in main
+assert 'RingLog::note("[WAKE] health listened_ms=%lu captures=%lu expected=%lu max_gap_ms=%lu gaps_200ms=%lu detected=%d cpu0=%u cpu1=%u loop_core1=%u steps_ms=%s' in main
 assert 'RingLog::note("[WAKE] loop gap while listening ms=%lu' in main
 assert 'custom-v106' in version
+assert 'xTaskCreatePinnedToCore(serialBeginTask, "serial_begin", 4096, nullptr, 5, nullptr, 0)' in main, "USB ISR must live on core 0"
+assert 'beginSerialOnCore0();' in main and main.count('Serial.begin(115200);') == 2, 'only the helper task and its fallback begin Serial'
 print('v106 wiring ok')

@@ -248,10 +248,28 @@ static bool startSetupAccessPoint(const ConfigManager& cfg) {
   return true;
 }
 
+// v106 root cause of "wake word deaf while COM5 is read": pioarduino 3.3.x detects an open port by taking the
+// USB-Serial/JTAG interrupt on EVERY IN token, and a reading host (Hub, robot-log.ps1) polls continuously. That
+// interrupt storm ran on the core that called Serial.begin (core 1 = main loop): ~30 % slower passes, wake-word
+// audio 92 % -> 64 % (2026-12-02 [WAKE] health). esp_intr_alloc binds to the calling core, so begin on core 0,
+// which is ~98 % idle while listening. Falls back to the old core-1 begin if the helper task cannot run.
+static SemaphoreHandle_t g_serial_begun = nullptr;
+static void serialBeginTask(void*) {
+  Serial.begin(115200);
+  xSemaphoreGive(g_serial_begun);
+  vTaskDelete(nullptr);
+}
+static void beginSerialOnCore0() {
+  g_serial_begun = xSemaphoreCreateBinary();
+  const bool started = g_serial_begun &&
+      xTaskCreatePinnedToCore(serialBeginTask, "serial_begin", 4096, nullptr, 5, nullptr, 0) == pdPASS;
+  if (!started || xSemaphoreTake(g_serial_begun, pdMS_TO_TICKS(2000)) != pdTRUE) Serial.begin(115200);
+}
+
 void setup() {
   Serial.setRxBufferSize(8192);  // USB "api" lines carry up to ~6 KB of JSON
   Serial.setTxBufferSize(2048);  // one PERF line fits without waiting on the UART
-  Serial.begin(115200);
+  beginSerialOnCore0();
   // v106: never block the main loop on USB logging. After a host opened and closed COM5 (Hub tab, robot-log.ps1)
   // the cable stays enumerated, nobody reads, and each print waited for the tx timeout: the wake word then missed
   // ~8 of 11 attempts (2026-12-02 A/B test). With 0 ms unread output is dropped instead.
@@ -637,7 +655,14 @@ static void pollBluetooth() {
 }
 
 // Conversation, menu, camera, diagnostics or an internet worker own the robot: apps must not start now.
-static void stallMark(const char* step) { LoopStallPolicy::tracker().mark(step, millis()); }  // v101 task 5
+static void stallMark(const char* step) {  // v101 task 5
+  LoopStallPolicy::tracker().mark(step, millis());
+  // v106: while the wake word listens, also add each step's time (us) to the health line's step totals.
+  static uint32_t lastUs = 0;
+  const uint32_t nowUs = micros();
+  if (lastUs && WakeWord::listening()) LoopStallPolicy::wakeSteps().add(step, nowUs - lastUs);
+  lastUs = nowUs;
+}
 static bool robotBusy() {
   // v86: a warm idle session (connected, mic off, after a turn) does not own the robot; apps may start.
   return (gemini.isReady() && !gemini.warmIdle()) || gemini.isConnecting() || gemini.continuousConversation() || gemini.isRecording() || gemini.canInterrupt() || gemini.toolPending() || AudioDiagnostics::busy() || TouchMenu::active() || CameraStream::active() || WebResearch::busy() || InternetVisual::busy() || SmartHome::busy();
@@ -645,6 +670,7 @@ static bool robotBusy() {
 void loop() {
   PerfMonitor::loopStart();
   uint32_t loopStarted = micros();
+  stallMark("loop_start");  // v106: time since the previous pass's last mark (delay(10) + other tasks on this core)
   M5StackChan.update();
   stallMark("m5_update");
   RingLog::loop();  // v100: SD shares SPI with the LCD, so only the main loop writes
@@ -729,6 +755,7 @@ void loop() {
     g_last_human_activity_ms = millis();
   }
   streamWasActive = streamActive;
+  stallMark("camera");  // v106
   bool touched = M5StackChan.TouchSensor.wasPressed();
   const char* touchSource = touched ? "head" : "screen_tap";  // v98: logged when a touch interrupts speech
   {  // v98: the head sensor never interrupts speech (phantom head touches cut answers; quick real taps already
@@ -748,6 +775,7 @@ void loop() {
     headDown = down;
     if (speaking) touched = false;
   }
+  stallMark("head_touch");  // v106
   if (touched && (!robotBusy() || RobotApps::running()) && RobotApps::onHeadTouch()) { touched = false; g_last_human_activity_ms = millis(); }  // v85: an app owns head touch (v89: also while it talks)
   if (g_voice_toggle_requested) {
     g_voice_toggle_requested = false;
@@ -835,6 +863,7 @@ void loop() {
   }
   last_screen_pressed = screen_pressed;
 #endif
+  stallMark("screen_touch");  // v106
   // v50: local wake word, only while idle and silent; a detection takes the display-tap path.
   bool woke = false;
   {
@@ -876,7 +905,13 @@ void loop() {
     if (wake_conv_end_ms) w.sinceConversationEndMs = nowW - wake_conv_end_ms;
     if (WakeWord::lastFailureMs()) w.sinceFailureMs = nowW - WakeWord::lastFailureMs();
     bool may = WakeWordPolicy::mayListen(w) && !touched;
+    stallMark("pre_wake");
     const bool wokeNow = WakeWord::loop(may);
+    stallMark("wake");
+    static PerfMonitor::CpuCounters cpuAtListen{};  // v106: CPU share while the wake word listens
+    static bool wasListening = false;
+    if (WakeWord::listening() && !wasListening) cpuAtListen = PerfMonitor::cpuCounters();
+    wasListening = WakeWord::listening();
     static uint32_t wakeProblemsSeen = 0;  // v106: wake-word mic problems go to the SD ring log
     if (WakeWord::problemCount() != wakeProblemsSeen) {
       wakeProblemsSeen = WakeWord::problemCount();
@@ -886,11 +921,22 @@ void loop() {
           unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
     }
     WakeWord::Summary wakeHealth;  // v106: deaf-after-USB diagnosis without USB attached
-    if (WakeWord::takeSummary(wakeHealth) && WakeWordPolicy::summaryWorthLogging(wakeHealth.listenedMs, wakeHealth.detected)) {
-      RingLog::note("[WAKE] health listened_ms=%lu captures=%lu expected=%lu max_gap_ms=%lu gaps_200ms=%lu detected=%d\n",
-          static_cast<unsigned long>(wakeHealth.listenedMs), static_cast<unsigned long>(wakeHealth.captures),
-          static_cast<unsigned long>(WakeWordPolicy::expectedCaptures(wakeHealth.listenedMs)),
-          static_cast<unsigned long>(wakeHealth.maxGapMs), static_cast<unsigned long>(wakeHealth.bigGaps), wakeHealth.detected ? 1 : 0);
+    if (WakeWord::takeSummary(wakeHealth)) {
+      if (WakeWordPolicy::summaryWorthLogging(wakeHealth.listenedMs, wakeHealth.detected)) {
+        char steps[160];
+        LoopStallPolicy::wakeSteps().top(steps, sizeof steps, 5);
+        const PerfMonitor::CpuCounters c = PerfMonitor::cpuCounters();
+        const uint32_t t0 = c.ticks0 - cpuAtListen.ticks0, t1 = c.ticks1 - cpuAtListen.ticks1;
+        const unsigned busy0 = t0 ? unsigned(100 - (c.idle0 - cpuAtListen.idle0) * 100 / t0) : 0;
+        const unsigned busy1 = t1 ? unsigned(100 - (c.idle1 - cpuAtListen.idle1) * 100 / t1) : 0;
+        const unsigned loop1 = t1 ? unsigned((c.loop1 - cpuAtListen.loop1) * 100 / t1) : 0;
+        RingLog::note("[WAKE] health listened_ms=%lu captures=%lu expected=%lu max_gap_ms=%lu gaps_200ms=%lu detected=%d cpu0=%u cpu1=%u loop_core1=%u steps_ms=%s\n",
+            static_cast<unsigned long>(wakeHealth.listenedMs), static_cast<unsigned long>(wakeHealth.captures),
+            static_cast<unsigned long>(WakeWordPolicy::expectedCaptures(wakeHealth.listenedMs)),
+            static_cast<unsigned long>(wakeHealth.maxGapMs), static_cast<unsigned long>(wakeHealth.bigGaps), wakeHealth.detected ? 1 : 0,
+            busy0, busy1, loop1, steps);
+      }
+      LoopStallPolicy::wakeSteps().reset();  // totals cover exactly one listening period
     }
     if (const uint32_t gap = WakeWord::takeLoopGap()) {
       RingLog::note("[WAKE] loop gap while listening ms=%lu (audio lost; max one line per 30 s)\n", static_cast<unsigned long>(gap));

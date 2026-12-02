@@ -10,19 +10,28 @@ static PerfPolicy::Metric metrics[StageCount];
 static volatile uint32_t ticks[2] = {}, idle[2] = {};
 static uint32_t previousTicks[2] = {}, previousIdle[2] = {};
 static TaskHandle_t idleTask[2] = {};
+static TaskHandle_t loopTask = nullptr;  // v106: task that called begin() (Arduino loopTask)
+static volatile uint32_t loopTicks1 = 0;
 static bool registered[2] = {};
 static uint32_t lastReport = 0, lastLoop = 0, gapMax = 0, skipped = 0;
 // ISR hooks only count samples; no allocation, I/O, timers or scheduler changes.
 static void IRAM_ATTR tick0() { ++ticks[0]; if (xTaskGetCurrentTaskHandleForCPU(0) == idleTask[0]) ++idle[0]; }
-static void IRAM_ATTR tick1() { ++ticks[1]; if (xTaskGetCurrentTaskHandleForCPU(1) == idleTask[1]) ++idle[1]; }
+static void IRAM_ATTR tick1() {
+  ++ticks[1];
+  TaskHandle_t cur = xTaskGetCurrentTaskHandleForCPU(1);
+  if (cur == idleTask[1]) ++idle[1];
+  else if (cur == loopTask) ++loopTicks1;
+}
 void begin() {
   idleTask[0] = xTaskGetIdleTaskHandleForCPU(0);
   idleTask[1] = xTaskGetIdleTaskHandleForCPU(1);
+  loopTask = xTaskGetCurrentTaskHandle();
   registered[0] = esp_register_freertos_tick_hook_for_cpu(tick0, 0) == ESP_OK;
   registered[1] = esp_register_freertos_tick_hook_for_cpu(tick1, 1) == ESP_OK;
   lastReport = millis();
 }
 void record(Stage stage, uint32_t us) { metrics[stage].add(us); }
+CpuCounters cpuCounters() { return {ticks[0], idle[0], ticks[1], idle[1], loopTicks1}; }
 void loopStart() {
   uint32_t now = micros();
   if (lastLoop && now - lastLoop > gapMax) gapMax = now - lastLoop;
