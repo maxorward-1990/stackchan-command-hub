@@ -41,5 +41,10 @@ assert 'detectedNow = true;\n      release();' in wake and '++captures;' in wake
 assert 'WakeWord::takeSummary(wakeHealth) && WakeWordPolicy::summaryWorthLogging(' in main
 assert 'RingLog::note("[WAKE] health listened_ms=%lu captures=%lu expected=%lu max_gap_ms=%lu gaps_200ms=%lu detected=%d' in main
 assert 'RingLog::note("[WAKE] loop gap while listening ms=%lu' in main
+# Longer mic captures in PSRAM, split into WakeNet chunks, so a slow main-loop pass no longer drops audio.
+alloc = wake.split('chunk * WakeWordPolicy::kCaptureChunks * sizeof(int16_t),', 1)[1]
+assert alloc.lstrip().startswith('MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));')
+assert 'M5.Mic.record(bufs[idx], chunk * WakeWordPolicy::kCaptureChunks, 16000)' in wake
+assert 'int16_t* pcm = capture + part * chunk;' in wake
 assert 'custom-v106' in version
 print('v106 wiring ok')

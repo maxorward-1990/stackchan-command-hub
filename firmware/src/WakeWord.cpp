@@ -91,8 +91,11 @@ bool load() {
     Serial.printf("[WAKE] threshold applied requested=%.3f actual=%.3f\n", requested, actual);
     chunk = wn->get_samp_chunksize(wnData);
     if (chunk > 0 && chunk <= 4096) {
+      // v106: each capture holds kCaptureChunks WakeNet chunks (96 ms), in PSRAM: two queued captures cover a
+      // 192 ms main-loop pass; with one 32 ms chunk per capture 20-42 % of the audio was lost (loop passes ~120 ms).
       for (auto& buf : bufs) {
-        buf = static_cast<int16_t*>(heap_caps_malloc(chunk * sizeof(int16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        buf = static_cast<int16_t*>(heap_caps_malloc(chunk * WakeWordPolicy::kCaptureChunks * sizeof(int16_t),
+                                                     MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
         if (!buf) break;
       }
       if (bufs[kBufs - 1]) {
@@ -196,9 +199,12 @@ bool loop(bool mayListen) {
   }
   // Keep two captures queued; isRecording() reports how many are still pending.
   while (pending > 0 && static_cast<int>(M5.Mic.isRecording()) < pending) {
-    int16_t* pcm = bufs[head];
+    int16_t* capture = bufs[head];
     head = (head + 1) % kBufs; --pending;
-    lastCaptureMs = millis(); ++captures;
+    lastCaptureMs = millis();
+    for (int part = 0; part < WakeWordPolicy::kCaptureChunks; ++part) {  // v106: WakeNet still gets 32 ms chunks
+    int16_t* pcm = capture + part * chunk;
+    ++captures;
     uint32_t t0 = micros();
     wakenet_state_t r = wn->detect(wnData, pcm);
     uint32_t detectUs = micros() - t0;
@@ -222,10 +228,11 @@ bool loop(bool mayListen) {
                     wn->get_det_threshold(shadow, 1), wn->get_det_threshold(wnData, 1), peak,
                     static_cast<unsigned long>(++nearMisses), static_cast<unsigned long>(millis() - startedMs));
     }
+    }  // parts of one capture
   }
   while (pending < 2) {
     int idx = (head + pending) % kBufs;
-    if (!M5.Mic.record(bufs[idx], chunk, 16000)) break;
+    if (!M5.Mic.record(bufs[idx], chunk * WakeWordPolicy::kCaptureChunks, 16000)) break;
     ++pending;
   }
   const uint32_t now = millis();

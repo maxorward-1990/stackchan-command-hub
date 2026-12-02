@@ -101,6 +101,7 @@ inline const esp_wn_iface_t* esp_wn_handle_from_name(const char*) { return &ifac
 TEST = r'''
 #include "Arduino.h"
 #include "WakeWord.h"
+#include "WakeWordPolicy.h"
 #include "Personality.h"
 #include <cassert>
 namespace Personality {
@@ -126,7 +127,7 @@ int main(int argc, char**) {
   assert(WakeWord::listening() && M5.Mic.captured == 2 && resets == 0);
   assert(configuredThreshold == 0.65f);
   assert(!WakeWord::loop(true));
-  assert(detections == 2);
+  assert(detections == 2 * WakeWordPolicy::kCaptureChunks);  // v106: each capture holds several WakeNet chunks
   WakeWord::stop();
   WakeWord::stop();
   assert(!WakeWord::listening() && !M5.Mic.active && !resident && allocations == 0);
