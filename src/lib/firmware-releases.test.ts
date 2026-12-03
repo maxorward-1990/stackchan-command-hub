@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import { RELEASES, OFFERED, flashPlan, addHistory, LATEST, RESTORE, WAKE_MODEL_MAX, LITTLEFS_ADDRESS } from "./firmware-releases";
 
 describe("flash safety", () => {
@@ -12,9 +12,9 @@ describe("flash safety", () => {
   it("never erases flash (keeps Wi-Fi, key and prompts)", () => {
     for (const r of RELEASES) expect(flashPlan(r).eraseAll).toBe(false);
   });
-  it("v108 is the recommendation (verified by the owner 2026-12-03; v103 stays the baseline)", () => {
-    expect(LATEST.id).toBe("v108");
-    expect(LATEST.md5).toBe("e145b282c29649c80a5a0f7603040a5e");
+  it("v109 is the recommendation (profiles on the robot, verified by the owner 2026-12-03; v103 stays the baseline)", () => {
+    expect(LATEST.id).toBe("v109");
+    expect(LATEST.md5).toBe("3413469325d91c44b9eec3a4e8506809");
     expect(LATEST.experimental).toBeFalsy();
   });
   it("v84 stays offered as the older baseline", () => expect(OFFERED.some((r) => r.id === "v84")).toBe(true));
