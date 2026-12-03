@@ -32,7 +32,9 @@ inline std::vector<std::string> tokens(const std::string& text) {
 
 inline bool isFiller(const std::string& t) {
   static const char* const kFillers[] = {"du", "kan", "sa", "jag", "nu", "nej", "okej", "ok", "okay", "tack",
-      "men", "och", "bara", "snälla", "please", "thanks", "ja", "stackchan", "stack", "chan", "hörru", "så"};
+      "men", "och", "bara", "snälla", "please", "thanks", "ja", "stackchan", "stack", "chan", "hörru", "så",
+      // v108: praise before the stop (2026-12-03: "Perfekt, du kan sluta lyssna" went to the model, 3.9 s)
+      "perfekt", "bra", "toppen", "jättebra", "kanon", "utmärkt"};
   for (const char* f : kFillers) if (t == f) return true;
   return false;
 }
@@ -45,7 +47,7 @@ inline bool isStopUtterance(const std::string& text) {
   if (words.empty()) return false;
   static const char* const kPhrases[] = {
       "sluta lyssna", "sluta", "stopp", "stop", "avsluta", "avsluta samtalet", "hejdå", "hej då", "hejdå hejdå",
-      "god natt", "godnatt", "gå och sov", "sov", "somna", "det var allt", "ha det bra", "ha det", "hade bra",
+      "god natt", "godnatt", "gå och sov", "sov", "somna", "det var allt", "ha det", "hade",
       "vi hörs", "slutt å lytte", "slutte å lytte", "stop listening", "bye", "bye bye", "goodbye"};
   // v106: the utterance is any sequence of stop phrases ("du kan sluta lyssna, godnatt", "hejdå hejdå"), so
   // ok[i] = words[0..i) splits into whole phrases. Every word must belong to a phrase; fillers are already gone.

@@ -26,6 +26,10 @@ int main() {
   assert(isStopUtterance("Du kan sluta lyssna, godnatt."));  // 2026-12-02 camera test: was 3.3 s slower
   assert(isStopUtterance("Okej, sluta lyssna. Hejdå!"));
   assert(!isStopUtterance("Sluta lyssna på musiken"));  // every word must be part of a stop phrase
+  // v108 (2026-12-03 camera test): praise before the stop; "bra" is filler, farewells still match.
+  assert(isStopUtterance("Perfekt, du kan sluta lyssna.") && isStopUtterance("Toppen, tack, hejdå!"));
+  assert(isStopUtterance("Ha det bra!") && isStopUtterance("Hade bra.") && isStopUtterance("Ha det."));
+  assert(!isStopUtterance("Bra!") && !isStopUtterance("Perfekt, tack."));
   assert(!isStopUtterance(std::string(200, 'a')));
   assert(!isStopUtterance(std::string("sluta lyssna ") + std::string(150, ' ')));  // over kMaxChars
   // Tokenizer keeps å/ä/ö and folds Å/Ä/Ö.

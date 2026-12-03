@@ -512,7 +512,12 @@ void GeminiLiveProbe::sendSetup() {
   // Ask Live API to stream text transcriptions for both sides of the audio
   // conversation. These transcript chunks are logged as recent dialogues and
   // are not used for durable memory until a later batched summarizer stage.
-  setup["inputAudioTranscription"].to<JsonObject>();
+  {
+    auto inputTranscription = setup["inputAudioTranscription"].to<JsonObject>();
+    const char* codes[2] = {nullptr, nullptr};
+    const size_t n = SpeechPolicy::transcriptionLanguages(speech_languages_.c_str(), codes);
+    if (n) { auto list = inputTranscription["languageCodes"].to<JsonArray>(); for (size_t i = 0; i < n; ++i) list.add(codes[i]); }
+  }
   setup["outputAudioTranscription"].to<JsonObject>();
   auto realtimeInputConfig = setup["realtimeInputConfig"].to<JsonObject>();
   auto automaticActivityDetection = realtimeInputConfig["automaticActivityDetection"].to<JsonObject>();
