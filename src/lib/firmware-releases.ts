@@ -22,6 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
+  { id: "v107", experimental: true, version: "custom-v107", file: "/firmware/v107-app.bin", md5: "06fa2bf4eba7c53c82fb2de308224da1", size: 3210112, kind: "app", date: "2026-12-03",
+    parts: [
+      { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
+      { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
+    ],
+    notes: ["Kortare dövhet efter stopp: väckordet lyssnar igen efter ungefär 1 s i stället för 1,7–3,3 s", "adjö-nicken kommer direkt utan extra huvudcentrering", "mikrofonen startas före väckordsmodellen så att den inte svälts på minne efter bild eller sökning", "Byggd av GitHub från commit f2749c1", "v103 är fortfarande rekommenderad tills v107 testats på roboten"] },
   { id: "v106", experimental: true, version: "custom-v106", file: "/firmware/v106-app.bin", md5: "a11a07d37965489f1ff3d713677946f4", size: 3210032, kind: "app", date: "2026-12-03",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
