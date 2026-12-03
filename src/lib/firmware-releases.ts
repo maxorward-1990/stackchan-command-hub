@@ -22,6 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
+  { id: "v109", experimental: true, version: "custom-v109", file: "/firmware/v109-app.bin", md5: "3413469325d91c44b9eec3a4e8506809", size: 3226064, kind: "app", date: "2026-12-03",
+    parts: [
+      { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
+      { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
+    ],
+    notes: ["Personlighetsprofilerna sparas på robotens SD-kort (internminnet utan kort) med instruktioner, reaktioner, utseende och egna ansiktsbilder", "byt profil i pekmenyns nya sida Profiler, med rösten (”byt till Michael”) eller i Command Hub", "Byggd av GitHub från commit a17ea8e", "v108 är fortfarande rekommenderad tills v109 testats på roboten"] },
   { id: "v108", version: "custom-v108", file: "/firmware/v108-app.bin", md5: "e145b282c29649c80a5a0f7603040a5e", size: 3210496, kind: "app", date: "2026-12-03",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
