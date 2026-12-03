@@ -36,6 +36,8 @@ class WebConfigServer {
   bool enabled() const { return enabled_; }
   // Runs one API route without HTTP (USB console). Returns "<status> <json>".
   String serialApi(HTTPMethod method, const String& path, const String& body);
+  /** Saves system/persona prompts and hands them to Gemini (next session); shared by /api/prompts and profiles. */
+  bool savePrompts(const String& systemPrompt, const String& personaPrompt);
 
  private:
   fs::FS& fs_;

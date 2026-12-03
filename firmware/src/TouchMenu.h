@@ -23,6 +23,11 @@ struct Hooks {
   std::function<int()> focusState;         // 0 idle, 1 running, 2 paused
   std::function<String(int)> focusAction;  // 0 widget, 1 fullscreen, 2 pause/resume, 3 stop; empty = ok
   std::function<void(int)> focusAdjust;    // -1/+1 focus minutes (idle only, saved)
+  // v109 personality profiles ("Profiler" pages, 4 per page; tap applies)
+  std::function<int()> profCount;
+  std::function<String(int)> profName;
+  std::function<int()> profActive;         // -1 when none
+  std::function<String(int)> profApply;    // empty = applied
   // v85 robot apps ("Mina appar" pages, 4 apps per page)
   std::function<int()> rappCount;
   std::function<String(int)> rappName;

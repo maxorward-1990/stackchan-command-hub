@@ -7,6 +7,7 @@
 #include "TodoStore.h"
 #include "FocusApp.h"
 #include "RobotApps.h"
+#include "Profiles.h"
 #include "DeskApp.h"
 #include "GeminiLiveProbe.h"
 #include "MemoryStore.h"
@@ -282,6 +283,15 @@ String GeminiToolBridge::functionDeclarationsJson() {
     f["name"]["type"] = "string"; f["name"]["description"] = "The app's name as the user said it (required for start).";
     p["required"].add("action");
   }
+  if (Profiles::toolDeclared()) {  // v109: owner's profiles stored on the robot
+    auto prof = arr.add<JsonObject>();
+    prof["name"] = "switch_profile";
+    prof["description"] = Profiles::toolDescription();
+    auto p = prof["parameters"].to<JsonObject>(); p["type"] = "object";
+    auto f = p["properties"].to<JsonObject>();
+    f["name"]["type"] = "string"; f["name"]["description"] = "The profile's name as the user said it.";
+    p["required"].add("name");
+  }
   for (int i = static_cast<int>(arr.size()) - 1; i >= 0; --i) {
     const char* name = arr[i]["name"] | "";
     if (!CapabilityPolicy::allowed(name, gateway_.isEnabled()) || !ToolToggle::allowed(name, ToolToggle::mask())) arr.remove(i);
@@ -356,6 +366,10 @@ GeminiToolBridge::LocalStatus GeminiToolBridge::handleLocal(
   if (name == "manage_todos") {
     TodoStore::handle(args, response);
     return LocalStatus::Handled;
+  }
+  if (name == "switch_profile") {
+    const int code = Profiles::toolCall(args, response);
+    return code == 200 ? LocalStatus::Handled : LocalStatus::Error;
   }
   if (name == "start_app") {
     const int code = RobotApps::toolCall(args, response);

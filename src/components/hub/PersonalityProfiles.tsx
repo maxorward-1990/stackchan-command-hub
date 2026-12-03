@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ImagePlus, Plus, RefreshCw, Send, Trash2, X } from "lucide-react";
+import { Download, ImagePlus, Plus, RefreshCw, Send, Trash2, Upload, X } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,7 @@ import { IS_PREVIEW, readPreviewStored, readStored, writeStored } from "@/lib/ap
 import { DEFAULT_PROFILES, SHORT_ANSWERS_FLAG, shortAnswersForDefaults, isPromptOnly, migrateLanguagePrompt, normalizeProfiles, profilesMissingFrom, type Profile, type ProfileLook } from "@/lib/personality-profiles";
 import { FACE_KEYS, FACE_LABELS, FACE_MAX_BASE64, sendFaces, type FaceKey, type ProfileFaces } from "@/lib/face-images";
 import { fitJpeg } from "@/lib/jpeg-fit";
+import { downloadProfile, notInBrowser, notOnRobot, robotProfileId, uploadProfile, type RobotProfileList } from "@/lib/robot-profiles";
 import type { RobotReactions } from "./ReactionsEditor";
 import { useRobotConnection } from "./RobotConnection";
 
@@ -19,6 +20,8 @@ import { useRobotConnection } from "./RobotConnection";
  * Task 17: profiles as whole characters. Choosing a profile shows its prompts, reactions and look in the editors
  * on this page (nothing is sent yet); "Använd på roboten" sends what the editors show; saving a profile stores it.
  */
+const ROBOT_COPY_FLAG = "sc.profiles.robot_copy_v1";
+
 export function PersonalityProfiles({ reactions, currentLook, previewLook, sendLook }: {
   reactions: RobotReactions;
   /** The look shown on the page, or undefined while the robot's personality is not read. */
@@ -38,6 +41,19 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
   const [promptsRead, setPromptsRead] = useState(false);
   const [faces, setFaces] = useState<ProfileFaces>({});
   const [progress, setProgress] = useState("");
+  /** v109: the robot's own profiles (SD card or flash); null = not read or older firmware. */
+  const [robotList, setRobotList] = useState<RobotProfileList | null>(null);
+  const post = robot.profilesPost;
+  const refreshRobot = () => robot.profiles()
+    .then((l) => { const ok = l?.ok && Array.isArray(l.profiles) ? l : null; setRobotList(ok); return ok; })
+    .catch(() => { setRobotList(null); return null; });
+  const onRobot = (p: Profile, list = robotList) => list?.profiles.find((r) => r.id === robotProfileId(p.id));
+  /** Stores profiles on the robot one by one (text, then only changed pictures). */
+  const toRobot = async (list: Profile[], robotNow = robotList) => {
+    for (const p of list) await uploadProfile(p, post, onRobot(p, robotNow), (d, t) => setProgress(`Sparar ${p.name} på roboten ${d}/${t}`));
+    setProgress("");
+    return refreshRobot();
+  };
   const current = profiles.find((p) => p.id === selected);
   /** Main hub only: profiles saved in the preview hub (separate storage) that are not here yet. */
   const fromPreview = (() => {
@@ -51,6 +67,22 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
     setStored(shortAnswersForDefaults(normalizeProfiles(stored), readStored("sc.profiles.short_answers_v1") === "1"));
     writeStored(SHORT_ANSWERS_FLAG, "1");
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!connection.connected) { setRobotList(null); return; }
+    void refreshRobot();
+  }, [connection.connected]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** v109, once per browser: an empty robot gets all profiles from this browser (pictures included). */
+  useEffect(() => {
+    if (!robotList || robotList.profiles.length || readStored(ROBOT_COPY_FLAG) || busy || !profiles.length) return;
+    writeStored(ROBOT_COPY_FLAG, "1");
+    setBusy(true);
+    toRobot(profiles.slice(0, robotList.max), robotList)
+      .then(() => toast.success(`Dina profiler finns nu också på roboten (${robotList.storage === "sd" ? "SD-kortet" : "internminnet"}).`))
+      .catch((e) => toast.error(`Kopieringen till roboten stoppade: ${(e as Error).message}`))
+      .finally(() => { setBusy(false); setProgress(""); });
+  }, [robotList]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!connection.connected || promptsRead) return;
@@ -78,19 +110,70 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
     catch (e) { toast.error((e as Error).message); }
   };
   const removeFace = (key: FaceKey) => setFaces((f) => { const n = { ...f }; delete n[key]; return n; });
+  /** Also on the robot when it keeps profiles (v109); the browser copy is saved either way. */
+  const alsoOnRobot = async (p: Profile, what: string) => {
+    if (!robotList) { toast.success(`${what} i webbläsaren`); return; }
+    setBusy(true);
+    try { await toRobot([p]); toast.success(`${what} i webbläsaren och på roboten`); }
+    catch (e) { toast.error(`${what} i webbläsaren, men inte på roboten: ${(e as Error).message}`); }
+    finally { setBusy(false); setProgress(""); }
+  };
   const saveAsNew = () => {
     const p: Profile = { id: crypto.randomUUID(), name: newName.trim(), ...snapshot() };
     store([...profiles, p]); setSelected(p.id); setNewName("");
-    toast.success(`Profilen ${p.name} sparad i webbläsaren`);
+    void alsoOnRobot(p, `Profilen ${p.name} sparad`);
   };
   const update = () => {
     if (!current) return;
-    store(profiles.map((p) => (p.id === current.id ? { id: p.id, name: p.name, ...snapshot() } : p)));
-    toast.success(`Profilen ${current.name} uppdaterad`);
+    const p: Profile = { id: current.id, name: current.name, ...snapshot() };
+    store(profiles.map((x) => (x.id === current.id ? p : x)));
+    void alsoOnRobot(p, `Profilen ${current.name} uppdaterad`);
+  };
+  const remove = async (p: Profile) => {
+    store(profiles.filter((x) => x.id !== p.id)); if (p.id === selected) setSelected(null);
+    if (!onRobot(p)) return;
+    try { await post({ action: "delete", id: robotProfileId(p.id) }); await refreshRobot(); toast.success(`${p.name} borttagen, även från roboten`); }
+    catch (e) { toast.error(`${p.name} finns kvar på roboten: ${(e as Error).message}`); }
+  };
+  /** Switches the robot to one of its stored profiles, as the touch menu does. */
+  const applyOnRobot = (id: string, name: string) => connection.requestConnection(async () => {
+    setBusy(true);
+    try {
+      await post({ action: "apply", id });
+      await refreshRobot();
+      const local = profiles.find((p) => robotProfileId(p.id) === id);
+      if (local) choose(local);
+      toast.success(`${name} används nu – instruktionerna gäller från nästa samtal.`);
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); }
+  });
+  const fetchFromRobot = async () => {
+    if (!robotList) return;
+    setBusy(true);
+    try {
+      const got: Profile[] = [];
+      for (const r of notInBrowser(profiles, robotList)) {
+        setProgress(`Hämtar ${r.name}`);
+        const p = await downloadProfile(r, post);
+        if (p) got.push(p);
+      }
+      store([...profiles, ...got]);
+      toast.success(`${got.length} profil(er) hämtade från roboten`);
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); setProgress(""); }
   };
   const send = () => connection.requestConnection(async () => {
     setBusy(true);
     try {
+      // v109: a chosen profile is saved (browser + robot) and switched on the robot, like the touch menu does.
+      const list = robotList ?? await refreshRobot();
+      if (current && list) {
+        const p: Profile = { id: current.id, name: current.name, ...snapshot() };
+        store(profiles.map((x) => (x.id === p.id ? p : x)));
+        await toRobot([p], list);
+        await post({ action: "apply", id: robotProfileId(p.id) });
+        await refreshRobot();
+        toast.success(`${p.name} sparad och används nu på roboten – instruktionerna gäller från nästa samtal.`);
+        return;
+      }
       await robot.savePrompts(sys, persona);
       if (reactions.loaded) await reactions.send(reactions.table);
       await sendLook();
@@ -108,8 +191,21 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
 
   return <Card>
     <CardHeader><CardTitle>Profiler</CardTitle>
-      <CardDescription>En profil är en hel karaktär: instruktioner, reaktioner i samtal och utseende (ögon, lampor, sovskärm, ansiktsdetaljer, egna ansiktsbilder, undertext, ljudsignal, nick, handstyrning och tider för vila). Väckningsord, pekmeny, ljusstyrka och starttempo hör till roboten och ändras inte av en profil. Profilerna sparas i webbläsaren.</CardDescription></CardHeader>
+      <CardDescription>En profil är en hel karaktär: instruktioner, reaktioner i samtal och utseende (ögon, lampor, sovskärm, ansiktsdetaljer, egna ansiktsbilder, undertext, ljudsignal, nick, handstyrning och tider för vila). Väckningsord, pekmeny, ljusstyrka och starttempo hör till roboten och ändras inte av en profil. Profilerna sparas i webbläsaren och (firmware v109) på roboten, så att du kan byta i pekmenyn (sidan Profiler) eller med rösten: "byt till Michael".</CardDescription></CardHeader>
     <CardContent className="space-y-4">
+      {robotList && <div className="space-y-2 rounded-md border p-3 text-sm">
+        <div>På roboten ({robotList.storage === "sd" ? "SD-kortet" : "internminnet, inget SD-kort"}, {robotList.profiles.length} av {robotList.max}). Tryck för att byta:</div>
+        <div className="flex flex-wrap gap-2">
+          {robotList.profiles.map((r) => <Button key={r.id} size="sm" disabled={busy} variant={r.id === robotList.active ? "default" : "outline"} aria-pressed={r.id === robotList.active} onClick={() => applyOnRobot(r.id, r.name)}>{r.name}{r.id === robotList.active ? " (aktiv)" : ""}</Button>)}
+          {!robotList.profiles.length && <span className="text-muted-foreground">Inga profiler än.</span>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {notOnRobot(profiles, robotList).length > 0 && <Button size="sm" variant="outline" disabled={busy} onClick={() => { setBusy(true); toRobot(notOnRobot(profiles, robotList)).then(() => toast.success("Profilerna sparade på roboten")).catch((e) => toast.error((e as Error).message)).finally(() => { setBusy(false); setProgress(""); }); }}>
+            <Upload />Spara {notOnRobot(profiles, robotList).map((p) => p.name).join(", ")} på roboten</Button>}
+          {notInBrowser(profiles, robotList).length > 0 && <Button size="sm" variant="outline" disabled={busy} onClick={() => void fetchFromRobot()}>
+            <Download />Hämta {notInBrowser(profiles, robotList).map((r) => r.name).join(", ")} från roboten</Button>}
+        </div>
+      </div>}
       {fromPreview.length > 0 && <div className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
         <span>Profiler som bara finns i preview-versionen: {fromPreview.map((p) => p.name).join(", ")}.</span>
         <Button size="sm" variant="outline" onClick={() => { store([...profiles, ...fromPreview]); toast.success(`${fromPreview.length} profil(er) hämtade från preview`); }}>
@@ -118,7 +214,7 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
         {profiles.map((p) => (
           <div key={p.id} className={`flex items-center rounded-md border ${p.id === selected ? "border-primary bg-secondary" : ""}`}>
             <Button size="sm" variant="ghost" aria-pressed={p.id === selected} onClick={() => choose(p)}>{p.name}</Button>
-            <Button size="icon" variant="ghost" className="size-8" aria-label={`Ta bort ${p.name}`} onClick={() => { store(profiles.filter((x) => x.id !== p.id)); if (p.id === selected) setSelected(null); }}><Trash2 className="size-3.5" /></Button>
+            <Button size="icon" variant="ghost" className="size-8" aria-label={`Ta bort ${p.name}`} onClick={() => void remove(p)}><Trash2 className="size-3.5" /></Button>
           </div>
         ))}
       </div>

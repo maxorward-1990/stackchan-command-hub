@@ -23,6 +23,7 @@
 #include "DiagnosticMode.h"
 #include "RobotApps.h"
 #include "FaceImages.h"
+#include "Profiles.h"
 #include <esp_system.h>
 #include <M5Unified.h>
 #include <M5StackChan.h>
@@ -377,9 +378,24 @@ void WebConfigServer::registerRoutes() {
     JsonDocument in, out;
     const String body = readBody();
     if (body.length() > 6000 || deserializeJson(in, body)) { out["ok"] = false; out["error"] = "invalid_faces_request"; sendJson(400, out); return; }
+    Profiles::detach();  // v109: pictures sent directly belong to no stored profile
     const int code = FaceImages::handle(in.as<JsonVariantConst>(), out);
     if (code == 200) emotion_.forceRedraw();
     sendJson(code, out);
+  });
+  // v109: personality profiles stored on the robot (SD card, else LittleFS); see Profiles.h.
+  Profiles::setHooks({[this](const String& sys, const String& per) { return savePrompts(sys, per); },
+                      [this]() { emotion_.applyPersonality(); }});
+  on("/api/profiles", HTTP_GET, [this]() {
+    if (!requireAuth()) return;
+    JsonDocument out; Profiles::list(out); sendJson(200, out);
+  });
+  on("/api/profiles", HTTP_POST, [this]() {
+    if (!requireAuth()) return;
+    JsonDocument in, out;
+    const String body = readBody();
+    if (body.length() > 6000 || deserializeJson(in, body)) { out["ok"] = false; out["error"] = "invalid_profiles_request"; sendJson(400, out); return; }
+    sendJson(Profiles::handle(in.as<JsonVariantConst>(), out), out);
   });
   // v100 (task 13): SD key-event ring log; GET = last 60 lines, POST {"lines":N} or {"clear":true}.
   on("/api/log", HTTP_GET, [this]() {
@@ -1187,6 +1203,17 @@ void WebConfigServer::handlePromptsGet() {
   sendJson(200, doc);
 }
 
+bool WebConfigServer::savePrompts(const String& systemPrompt, const String& personaPrompt) {
+  fs_.mkdir("/app");
+  fs_.mkdir("/app/StackChan");
+  fs_.mkdir(kPromptDir);
+  const bool ok1 = writeTextFile(kSystemPromptPath, systemPrompt);
+  const bool ok2 = writeTextFile(kPersonaPromptPath, personaPrompt);
+  if (ok1) gemini_.setSystemPrompt(systemPrompt);
+  if (ok2) gemini_.setPersonaPrompt(personaPrompt);
+  return ok1 && ok2;
+}
+
 void WebConfigServer::handlePromptsSave() {
   JsonDocument in;
   DeserializationError err = deserializeJson(in, readBody());
@@ -1197,16 +1224,7 @@ void WebConfigServer::handlePromptsSave() {
     sendJson(400, out);
     return;
   }
-  fs_.mkdir("/app");
-  fs_.mkdir("/app/StackChan");
-  fs_.mkdir(kPromptDir);
-  String systemPrompt = String((const char*)(in["system_prompt"] | ""));
-  String personaPrompt = String((const char*)(in["persona_prompt"] | ""));
-  bool ok1 = writeTextFile(kSystemPromptPath, systemPrompt);
-  bool ok2 = writeTextFile(kPersonaPromptPath, personaPrompt);
-  if (ok1) gemini_.setSystemPrompt(systemPrompt);
-  if (ok2) gemini_.setPersonaPrompt(personaPrompt);
-  out["ok"] = ok1 && ok2;
+  out["ok"] = savePrompts(String((const char*)(in["system_prompt"] | "")), String((const char*)(in["persona_prompt"] | "")));
   out["applies"] = gemini_.isReady() ? "next_gemini_session_after_reconnect" : "next_gemini_session";
   sendJson(out["ok"] ? 200 : 500, out);
 }

@@ -21,12 +21,14 @@ inline int index(const char* name) {
   for (int i = 0; i < kFaceCount; ++i) if (!std::strcmp(name, kFaces[i])) return i;
   return -1;
 }
-/** "/faces/<name>.jpg" (or ".part" while uploading); false for an unknown index or a too small buffer. */
-inline bool path(int i, bool part, char* out, size_t cap) {
-  if (i < 0 || i >= kFaceCount || !out) return false;
-  const int n = std::snprintf(out, cap, "%s/%s.%s", kDir, kFaces[i], part ? "part" : "jpg");
+/** "<dir>/<name>.jpg" (or ".part" while uploading); false for an unknown index or a too small buffer.
+ *  v109: dir is "/faces" or an active profile's "/profiles/<id>". */
+inline bool path(const char* dir, int i, bool part, char* out, size_t cap) {
+  if (!dir || i < 0 || i >= kFaceCount || !out) return false;
+  const int n = std::snprintf(out, cap, "%s/%s.%s", dir, kFaces[i], part ? "part" : "jpg");
   return n > 0 && static_cast<size_t>(n) < cap;
 }
+inline bool path(int i, bool part, char* out, size_t cap) { return path(kDir, i, part, out, cap); }
 /** A chunk is acceptable when sizes are bounded and it continues exactly where the stored part ends. */
 enum class Chunk : uint8_t { Ok, Invalid, WrongOffset, PastTotal };
 inline Chunk chunk(long total, long offset, size_t base64Len, size_t have, size_t decoded) {

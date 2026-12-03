@@ -208,6 +208,9 @@ export const robot = {
   /** v103+: owner face picture per emotion (404 on older firmware). */
   faces: () => call<{ ok: boolean; faces: string[]; max_bytes: number }>("/api/faces"),
   facesPost: (body: Record<string, unknown>) => call<Record<string, unknown>>("/api/faces", body),
+  /** v109+: personality profiles stored on the robot (404 on older firmware). */
+  profiles: () => call<import("./robot-profiles").RobotProfileList>("/api/profiles"),
+  profilesPost: (body: Record<string, unknown>) => call<Record<string, unknown>>("/api/profiles", body),
   showImage: (jpeg_base64: string) => call<{ ok: boolean }>("/api/display", { jpeg_base64 }),
   gesture: (gesture: string) => call("/api/servo/gesture", { gesture }),
   emotion: (emotion: string) => call("/api/emotion", { emotion }),

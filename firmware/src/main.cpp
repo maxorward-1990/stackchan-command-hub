@@ -32,6 +32,7 @@
 #include "SensorMonitor.h"
 #include "RobotApps.h"
 #include "FaceImages.h"
+#include "Profiles.h"
 static void serialHelp();
 static void setupMenuAndBluetooth();
 static String routeApi(bool post, const String& path, const String& body);
@@ -354,6 +355,8 @@ void setup() {
     Personality::begin(storage);
     FaceImages::begin(storage);  // v103: owner face image per emotion (/faces)
     Reactions::begin(storage);  // v92: owner's conversation reactions (empty = neutral)
+    // v109: personality profiles on the SD card when one is present at boot, else in LittleFS.
+    if (sd_ok) Profiles::begin(SD, true, storage); else Profiles::begin(storage, false, storage);
     bool memory_ok = memory.begin(policy);
     Serial.printf("MemoryStore status: %s session=%s day=%s\n",
                   memory_ok ? "ok" : "failed",
@@ -632,6 +635,10 @@ static void setupMenuAndBluetooth() {
     if (!e) { DeskApp::stop(); ScreenImage::clear(); Serial.printf("Menu: focus start %s\n", a == 1 ? "fullscreen" : "widget"); }
     return String(e ? e : "");
   };
+  h.profCount = []() { return Profiles::count(); };
+  h.profName = [](int i) { return Profiles::name(i); };
+  h.profActive = []() { return Profiles::activeIndex(); };
+  h.profApply = [](int i) { return Profiles::applyIndex(i, "meny"); };
   h.rappCount = []() { return RobotApps::count(); };
   h.rappName = [](int i) { return RobotApps::name(i); };
   h.rappStart = [](int i) { return RobotApps::startIndex(i, "meny"); };

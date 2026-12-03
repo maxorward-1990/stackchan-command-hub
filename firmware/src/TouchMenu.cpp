@@ -22,11 +22,15 @@ constexpr int kMaxNets = 20, kPerPage = 4;
 String g_ssid[kMaxNets]; int g_rssi[kMaxNets]; bool g_open[kMaxNets]; int g_netCount = 0, g_page = 0;
 String g_chosen; std::string g_pass; Layer g_layer = Layer::Lower; bool g_showPass = true;
 String g_msg;
-// Carousel: page 0 settings, page 1 clock app, page 2 focus timer, pages 3+ robot apps (v85, 4 per page).
-// Main-screen touches act on release so swipes can be told from taps.
+// Carousel: page 0 settings, page 1 clock app, page 2 focus timer, then profiles (v109) and robot apps (v85),
+// 4 per page each. Main-screen touches act on release so swipes can be told from taps.
 constexpr int kFixedPages = 3, kAppsPerPage = 4;
 int rappCount() { return H.rappCount ? H.rappCount() : 0; }
-int menuPages() { const int n = rappCount(); return kFixedPages + (n > 0 ? (n + kAppsPerPage - 1) / kAppsPerPage : 1); }
+int profCount() { return H.profCount ? H.profCount() : 0; }
+int pagesFor(int n) { return n > 0 ? (n + kAppsPerPage - 1) / kAppsPerPage : 1; }
+int profPages() { return pagesFor(profCount()); }
+int appsFirstPage() { return kFixedPages + profPages(); }
+int menuPages() { return appsFirstPage() + pagesFor(rappCount()); }
 const Rect kAppRects[kAppsPerPage] = {{6, 40, 150, 52}, {164, 40, 150, 52}, {6, 98, 150, 52}, {164, 98, 150, 52}};
 const Rect kAppStop{6, 156, 98, 48}, kAppReset{110, 156, 98, 48}, kAppSd{214, 156, 100, 48};
 String shortLabel(const String& s, size_t maxBytes = 16) {  // UTF-8 safe cut for a 150 px button
@@ -67,12 +71,25 @@ void pagerChrome(const char* t) {
   const int pages = menuPages(), x0 = pages > kFixedPages + 1 ? 156 : 190, dx = pages > kFixedPages + 1 ? 11 : 14;
   for (int i = 0; i < pages; ++i) { int cx = x0 + i * dx; if (i == g_menuPage) d.fillCircle(cx, 16, 4, BG); else d.drawCircle(cx, 16, 4, BG); }
 }
+void drawProfiles() {
+  pagerChrome("Profiler");
+  auto& d = D();
+  const int n = profCount(), first = (g_menuPage - kFixedPages) * kAppsPerPage, act = H.profActive ? H.profActive() : -1;
+  d.setTextDatum(top_left); d.setTextColor(FG, BG);
+  if (!n) { d.drawString("Inga profiler på roboten.", 10, 52); d.drawString("Spara dem från Command Hub", 10, 76); d.drawString("(Personlighet > Profiler).", 10, 96); }
+  for (int i = 0; i < kAppsPerPage && first + i < n; ++i)
+    button(kAppRects[i], shortLabel(H.profName ? H.profName(first + i) : String("?")), first + i == act ? ACC : BTN);
+  String status = g_appMsg.length() ? g_appMsg : (act >= 0 && H.profName ? "Aktiv: " + H.profName(act) : String());
+  if (status.length()) { d.setTextColor(act >= 0 && !g_appMsg.length() ? ACC : WARN, BG); d.drawString(shortLabel(status, 38), 6, 166); }
+  if (n) { d.setTextColor(0x8410, BG); d.drawString("Tryck på en profil för att byta.", 6, 196); }
+}
 void drawMain() {
   if (g_menuPage >= menuPages()) g_menuPage = 0;
-  if (g_menuPage >= kFixedPages) {
+  if (g_menuPage >= kFixedPages && g_menuPage < appsFirstPage()) { drawProfiles(); return; }
+  if (g_menuPage >= appsFirstPage()) {
     pagerChrome("Mina appar");
     auto& d = D();
-    const int n = rappCount(), first = (g_menuPage - kFixedPages) * kAppsPerPage;
+    const int n = rappCount(), first = (g_menuPage - appsFirstPage()) * kAppsPerPage;
     if (!n) { d.setTextDatum(top_left); d.setTextColor(FG, BG); d.drawString("Inga appar på roboten.", 10, 52); d.drawString("Skicka en från Command Hub", 10, 76); d.drawString("eller läs in från SD-kort.", 10, 96); }
     for (int i = 0; i < kAppsPerPage && first + i < n; ++i) button(kAppRects[i], shortLabel(H.rappName ? H.rappName(first + i) : String("?")), ACC);
     button(kAppStop, "Stopp", WARN); button(kAppReset, "Återställ"); button(kAppSd, "SD-kort");
@@ -266,8 +283,19 @@ void tap(int x, int y) {
         default: break;
       }
       if (y < 32) return;
-      if (g_menuPage >= kFixedPages) {
-        const int first = (g_menuPage - kFixedPages) * kAppsPerPage, n = rappCount();
+      if (g_menuPage >= kFixedPages && g_menuPage < appsFirstPage()) {
+        const int first = (g_menuPage - kFixedPages) * kAppsPerPage, n = profCount();
+        for (int i = 0; i < kAppsPerPage; ++i) {
+          if (first + i >= n || !kAppRects[i].hit(x, y)) continue;
+          g_appMsg = "Byter profil..."; draw();
+          String err = H.profApply ? H.profApply(first + i) : String("Stöds ej");
+          g_appMsg = err.length() ? err : String();
+          draw(); return;
+        }
+        return;
+      }
+      if (g_menuPage >= appsFirstPage()) {
+        const int first = (g_menuPage - appsFirstPage()) * kAppsPerPage, n = rappCount();
         for (int i = 0; i < kAppsPerPage; ++i) {
           if (first + i >= n || !kAppRects[i].hit(x, y)) continue;
           String err = H.rappStart ? H.rappStart(first + i) : String("Stöds ej");
