@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { RELEASES, OFFERED, flashPlan, addHistory, LATEST, RESTORE, WAKE_MODEL_MAX, LITTLEFS_ADDRESS } from "./firmware-releases";
 
 describe("flash safety", () => {
