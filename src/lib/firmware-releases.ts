@@ -22,12 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
-  { id: "v108", experimental: true, version: "custom-v108", file: "/firmware/v108-app.bin", md5: "e145b282c29649c80a5a0f7603040a5e", size: 3210496, kind: "app", date: "2026-12-03",
+  { id: "v108", version: "custom-v108", file: "/firmware/v108-app.bin", md5: "e145b282c29649c80a5a0f7603040a5e", size: 3210496, kind: "app", date: "2026-12-03",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
       { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
     ],
-    notes: ["Det du säger skrivs alltid ner på svenska eller engelska enligt språkinställningen (förut blev svenska ibland tyska)", "”Perfekt, du kan sluta lyssna” och liknande stoppar samtalet direkt", "Byggd av GitHub från commit 7ed3dcc", "v103 är fortfarande rekommenderad tills v108 testats på roboten"] },
+    notes: ["Det du säger skrivs alltid ner på svenska eller engelska enligt språkinställningen (förut blev svenska ibland tyska)", "”Perfekt, du kan sluta lyssna” och liknande stoppar samtalet direkt", "Byggd av GitHub från commit 7ed3dcc"] },
   { id: "v107", experimental: true, version: "custom-v107", file: "/firmware/v107-app.bin", md5: "06fa2bf4eba7c53c82fb2de308224da1", size: 3210112, kind: "app", date: "2026-12-03",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
@@ -436,7 +436,7 @@ export const RELEASES: Release[] = [
 
 /** Recommendation and historical restore are deliberately independent. */
 /** The officially recommended app image; tools/release-firmware.mjs updates this line. */
-export const RECOMMENDED_ID = "v103";
+export const RECOMMENDED_ID = "v108";
 export const OFFERED = RELEASES.filter((r) => !r.withdrawn).sort((a, b) => Number(b.id === RECOMMENDED_ID) - Number(a.id === RECOMMENDED_ID));
 const latest = OFFERED.find((r) => r.id === RECOMMENDED_ID && !r.experimental);
 if (!latest) throw new Error("Ingen firmwareuppdatering är tillgänglig.");
