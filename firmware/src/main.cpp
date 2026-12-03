@@ -14,6 +14,10 @@
 #include "SmartHome.h"
 #include "SerialCommandPolicy.h"
 #include "BleBridge.h"
+#include "NfcTag.h"
+#include "NfcTagPolicy.h"
+#include "FaceOverlay.h"
+static constexpr const char* kNfcUrl = "https://maxorward-1990.github.io/stackchan-command-hub/?via=nfc";
 #include "TouchMenu.h"
 #include "TouchMenuPolicy.h"
 #include "ToolTogglePolicy.h"
@@ -435,6 +439,7 @@ void setup() {
   }
 
   setupMenuAndBluetooth();
+  NfcTag::begin(kNfcUrl);  // v110: phone against the body opens Command Hub
   PerfMonitor::begin();
   SensorMonitor::begin();
   WakeWord::begin();
@@ -649,6 +654,37 @@ static void setupMenuAndBluetooth() {
   TouchMenu::begin(h);
   if (bleAtBoot()) setBle(true);
 }
+// v110: a phone reading the body's NFC tag opens Command Hub; when the robot is free it also
+// opens a bounded Bluetooth window and shows the PIN, so the phone can connect (presence = tap).
+static NfcTagPolicy::BleWindow g_nfc_ble;
+static bool g_nfc_pin_shown = false;
+static NfcTagPolicy::FieldGuard g_nfc_field;  // phone at the head also presses the head sensor
+static void showBlePin(uint32_t ms) {
+  char t[24]; snprintf(t, sizeof t, "BT-PIN %06u", (unsigned)BleBridge::pin());
+  FaceOverlay::set("none", t, ms); emotion.forceRedraw(); g_nfc_pin_shown = true;
+}
+static bool robotBusy();
+static void serviceNfc() {
+  const uint32_t now = millis();
+  const bool nfcTap = NfcTag::update(camera.ready() || CameraStream::active());
+  if (NfcTag::fieldPresent()) g_nfc_field.field(now);
+  if (nfcTap) {
+    g_last_human_activity_ms = now;
+    const bool busy = robotBusy();
+    RingLog::note("[NFC] phone read the tag ble=%d connected=%d busy=%d\n", BleBridge::enabled(), BleBridge::connected(), busy);
+    if (!busy) {
+      if (g_nfc_ble.tap(now, BleBridge::enabled())) setBle(true);
+      if (BleBridge::enabled() && !BleBridge::connected()) showBlePin(NfcTagPolicy::kBleWindowMs);
+    }
+  }
+  if (g_nfc_pin_shown && (BleBridge::connected() || !BleBridge::enabled())) {
+    g_nfc_pin_shown = false; FaceOverlay::clear(); emotion.forceRedraw();
+  }
+  if (g_nfc_ble.update(now, BleBridge::enabled(), BleBridge::connected())) {
+    RingLog::note("[NFC] bluetooth window closed (no connection for %lu s)\n", (unsigned long)(NfcTagPolicy::kBleWindowMs / 1000));
+    setBle(false);
+  }
+}
 // Phone (Web Bluetooth) speaks the same "api #id METHOD /api/... json" protocol as USB.
 static void pollBluetooth() {
   String line;
@@ -702,6 +738,8 @@ void loop() {
   stallMark("serial");
   pollBluetooth();
   stallMark("bluetooth");
+  serviceNfc();
+  stallMark("nfc");
   gemini.loop();
   stallMark("gemini");
   static bool audioWasBusy = false;
@@ -781,6 +819,7 @@ void loop() {
                     static_cast<unsigned long>(millis() - headSince), headPeak);
     headDown = down;
     if (speaking) touched = false;
+    if (touched && g_nfc_field.quiet(millis())) { RingLog::note("[TOUCH] head ignored: phone at the NFC tag\n"); touched = false; }  // v110
   }
   stallMark("head_touch");  // v106
   if (touched && (!robotBusy() || RobotApps::running()) && RobotApps::onHeadTouch()) { touched = false; g_last_human_activity_ms = millis(); }  // v85: an app owns head touch (v89: also while it talks)
