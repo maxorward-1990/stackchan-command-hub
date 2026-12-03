@@ -1,3 +1,4 @@
+#include "EmotionController.h"
 #include "TouchMenu.h"
 #include <M5Unified.h>
 #include <M5StackChan.h>
@@ -236,6 +237,7 @@ void draw() {
 }
 void go(Screen s) { g_screen = s; g_px0 = -1; draw(); }
 void close() {
+  EmotionController::invalidateFaceCopy();  // v106: the menu draws on the LCD directly
   g_active = false; g_pass.clear();
   Serial.println("Menu: closed");
   if (H.onClose) H.onClose();
@@ -362,6 +364,7 @@ namespace TouchMenu {
 void begin(const Hooks& hooks) { H = hooks; }
 bool active() { return g_active; }
 void open() {
+  EmotionController::invalidateFaceCopy();  // v106: the menu draws on the LCD directly
   if (g_active) return;
   if (H.onOpen) H.onOpen();
   ScreenImage::clear();

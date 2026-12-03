@@ -14,7 +14,9 @@ class EmotionController {
   // Manual LED override from Command Hub; "auto" hands LEDs back to emotions.
   bool setLedOverride(const String& mode, uint8_t r, uint8_t g, uint8_t b);
   const char* ledOverrideName() const;
-  void forceRedraw() { lastFaceMs_ = 0; imageDirty_ = true; renderFace(); }
+  void forceRedraw() { lastFaceMs_ = 0; imageDirty_ = true; invalidateFaceCopy(); renderFace(); }
+  // v106: call after drawing on the LCD outside the face renderer, so the next face frame is pushed whole.
+  static void invalidateFaceCopy();
   // v91: keep the talking mouth (and its frame rate) under an emotion shown while the robot speaks.
   void setTalkOverlay(bool on) { if (talkOverlay_ != on) { talkOverlay_ = on; lastFaceMs_ = 0; } }
   // v46: re-apply saved personality (brightness/LED/eyes) right after it changes.

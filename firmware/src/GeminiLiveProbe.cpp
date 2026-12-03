@@ -239,10 +239,11 @@ void GeminiLiveProbe::loop() {
     local_stop_text_ = ""; local_stop_check_ms_ = 0; local_stop_now_ = false;
     if (stop) {
       const bool reacting = reactionsActive();
+      const bool waved = goodbye_reacted_;  // v106: end_session already started the goodbye; never queue it twice
       RingLog::note("[STOP] local stop phrase: session ended settle_ms=%lu model_end_session=%d\n",
                     static_cast<unsigned long>(settled), end_session_requested_ ? 1 : 0);
       disconnect(true, "sleep");
-      if (reacting) react(ReactionPolicy::Goodbye);  // nod with the sleep face, like a finished farewell
+      if (reacting && !waved) react(ReactionPolicy::Goodbye);  // nod with the sleep face, like a finished farewell
       return;
     }
   }

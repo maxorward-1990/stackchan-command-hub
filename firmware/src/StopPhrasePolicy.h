@@ -47,13 +47,20 @@ inline bool isStopUtterance(const std::string& text) {
       "sluta lyssna", "sluta", "stopp", "stop", "avsluta", "avsluta samtalet", "hejdå", "hej då", "hejdå hejdå",
       "god natt", "godnatt", "gå och sov", "sov", "somna", "det var allt", "ha det bra", "ha det", "hade bra",
       "vi hörs", "slutt å lytte", "slutte å lytte", "stop listening", "bye", "bye bye", "goodbye"};
-  for (const char* p : kPhrases) {
-    std::vector<std::string> phrase = tokens(p);
-    if (words.size() % phrase.size()) continue;
-    bool all = true;
-    for (size_t i = 0; i < words.size() && all; ++i) all = words[i] == phrase[i % phrase.size()];
-    if (all) return true;
+  // v106: the utterance is any sequence of stop phrases ("du kan sluta lyssna, godnatt", "hejdå hejdå"), so
+  // ok[i] = words[0..i) splits into whole phrases. Every word must belong to a phrase; fillers are already gone.
+  std::vector<bool> ok(words.size() + 1, false);
+  ok[0] = true;
+  for (size_t i = 0; i < words.size(); ++i) {
+    if (!ok[i]) continue;
+    for (const char* p : kPhrases) {
+      std::vector<std::string> phrase = tokens(p);
+      if (i + phrase.size() > words.size()) continue;
+      bool match = true;
+      for (size_t k = 0; k < phrase.size() && match; ++k) match = words[i + k] == phrase[k];
+      if (match) ok[i + phrase.size()] = true;
+    }
   }
-  return false;
+  return ok[words.size()];
 }
 }  // namespace StopPhrasePolicy

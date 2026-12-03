@@ -9,6 +9,9 @@
 #include "Personality.h"
 #include "FaceImages.h"
 #include "FaceImagePolicy.h"
+#include "FaceDiffPolicy.h"
+#include <esp_heap_caps.h>
+#include <cstring>
 
 namespace {
 constexpr uint8_t kLedCount = 12;
@@ -22,12 +25,43 @@ String lowerTrimmed(String s) {
   return s;
 }
 
+// v106: the procedural face is pushed only where it changed since the last push. A full 320x240 push took
+// ~45 ms of every ~70-100 ms main-loop pass (2026-12-02 [WAKE] health steps_ms), while most frames change a few
+// small areas (pupils, Zz, mouth). The copy is invalid after anything else drew on the LCD.
+uint8_t* g_face_copy = nullptr;
+bool g_face_copy_valid = false;
+bool g_face_copy_failed = false;
+
+template <typename Display>
+void pushChangedFace(M5Canvas& canvas, Display& display) {
+  const int w = canvas.width(), h = canvas.height();
+  const auto* cur = static_cast<const uint8_t*>(canvas.getBuffer());
+  const size_t bytes = static_cast<size_t>(w) * h;
+  if (!g_face_copy && !g_face_copy_failed && cur && canvas.getColorDepth() == 8) {
+    g_face_copy = static_cast<uint8_t*>(heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!g_face_copy) { g_face_copy_failed = true; Serial.println("Emotion: face diff copy unavailable; full pushes"); }
+  }
+  if (!g_face_copy || !cur || !g_face_copy_valid) {
+    canvas.pushSprite(&display, 0, 0);
+    if (g_face_copy && cur) { memcpy(g_face_copy, cur, bytes); g_face_copy_valid = true; }
+    return;
+  }
+  FaceDiffPolicy::Rect r;
+  if (!FaceDiffPolicy::dirtyRect(cur, g_face_copy, w, h, r)) return;  // identical frame: nothing to send
+  display.setClipRect(r.x0, r.y0, r.x1 - r.x0 + 1, r.y1 - r.y0 + 1);
+  canvas.pushSprite(&display, 0, 0);
+  display.clearClipRect();
+  for (int y = r.y0; y <= r.y1; ++y) memcpy(g_face_copy + static_cast<size_t>(y) * w, cur + static_cast<size_t>(y) * w, w);
+}
+
 int triWave(uint16_t phase, int amplitude) {
   uint8_t p = phase & 0xFF;
   int v = p < 128 ? p : 255 - p;
   return ((v * 2 * amplitude) / 255) - amplitude;
 }
 }  // namespace
+
+void EmotionController::invalidateFaceCopy() { g_face_copy_valid = false; }
 
 void EmotionController::begin() {
   setEmotion("neutral");
@@ -226,6 +260,7 @@ void EmotionController::enterSleepDisplayOff(bool externalPower) {
   savedDisplayBrightness_ = display.getBrightness();
   display.fillScreen(TFT_BLACK);
   display.sleep();
+  invalidateFaceCopy();
   sleepDisplayOff_ = true;
   // On USB/external power keep a tiny heartbeat in the external LEDs. On battery,
   // go visually dark after the same timeout to avoid wasting power.
@@ -239,6 +274,7 @@ void EmotionController::restoreSleepDisplay() {
   auto& display = M5StackChan.Display();
   display.wakeup();
   display.setBrightness(Personality::get().awakeBrightness);
+  invalidateFaceCopy();
   sleepDisplayOff_ = false;
   lastFaceMs_ = 0;
   imageDirty_ = true;
@@ -267,6 +303,7 @@ void EmotionController::drawLabel() {
 // PSRAM sprite; it is pushed straight to the LCD once, or composed with panel/overlay in the face canvas.
 bool EmotionController::renderImageFace(M5Canvas& canvas, int image) {
   auto& display = M5StackChan.Display();
+  invalidateFaceCopy();  // v106: image faces push without the diff copy
   static M5Canvas* pic = nullptr;
   static int picIndex = -1, failedIndex = -1;
   static uint32_t picRev = 0, failedRev = 0;
@@ -299,7 +336,7 @@ bool EmotionController::renderImageFace(M5Canvas& canvas, int image) {
 }
 
 void EmotionController::renderFace() {
-  if (ScreenImage::active() || TouchMenu::active()) { imageDirty_ = true; return; }
+  if (ScreenImage::active() || TouchMenu::active()) { imageDirty_ = true; invalidateFaceCopy(); return; }
   auto& display = M5StackChan.Display();
   static M5Canvas canvas(&display);
   static bool canvasReady = false;
@@ -312,7 +349,7 @@ void EmotionController::renderFace() {
     }
   }
 
-  if (ScreenImage::drawApp(canvas)) { canvas.pushSprite(&display, 0, 0); imageDirty_ = true; return; }
+  if (ScreenImage::drawApp(canvas)) { canvas.pushSprite(&display, 0, 0); imageDirty_ = true; invalidateFaceCopy(); return; }
   {
     const int image = FaceImagePolicy::shown(FaceImages::present(), FaceImagePolicy::index(current_.c_str()));
     if (image >= 0 && renderImageFace(canvas, image)) return;
@@ -514,7 +551,7 @@ void EmotionController::renderFace() {
   }
   ScreenImage::drawPanel(canvas);
   FaceOverlay::draw(canvas);  // v88 app overlay (heart, text …)
-  canvas.pushSprite(&display, 0, 0);
+  pushChangedFace(canvas, display);
 }
 
 void EmotionController::renderNeutral() {

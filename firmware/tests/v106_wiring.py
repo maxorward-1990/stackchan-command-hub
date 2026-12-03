@@ -44,7 +44,19 @@ assert main.index('stallMark("pre_wake");') < main.index('WakeWord::loop(may);')
 assert 'if (lastUs && WakeWord::listening()) LoopStallPolicy::wakeSteps().add(step, nowUs - lastUs);' in main
 assert 'RingLog::note("[WAKE] health listened_ms=%lu captures=%lu expected=%lu max_gap_ms=%lu gaps_200ms=%lu detected=%d cpu0=%u cpu1=%u loop_core1=%u steps_ms=%s' in main
 assert 'RingLog::note("[WAKE] loop gap while listening ms=%lu' in main
+# Longer mic captures in PSRAM, split into WakeNet chunks, so a slow main-loop pass no longer drops audio.
+alloc = wake.split('chunk * WakeWordPolicy::kCaptureChunks * sizeof(int16_t),', 1)[1]
+assert alloc.lstrip().startswith('MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));')
+assert 'M5.Mic.record(bufs[idx], chunk * WakeWordPolicy::kCaptureChunks, 16000)' in wake
+assert 'int16_t* pcm = capture + part * chunk;' in wake
 assert 'custom-v106' in version
 assert 'xTaskCreatePinnedToCore(serialBeginTask, "serial_begin", 4096, nullptr, 5, nullptr, 0)' in main, "USB ISR must live on core 0"
 assert 'beginSerialOnCore0();' in main and main.count('Serial.begin(115200);') == 2, 'only the helper task and its fallback begin Serial'
+emo = (root / 'src/EmotionController.cpp').read_text(encoding='utf-8')
+assert 'pushChangedFace(canvas, display);' in emo and 'FaceDiffPolicy::dirtyRect(cur, g_face_copy' in emo, 'face pushes only changes'
+assert emo.count('invalidateFaceCopy();') >= 5, 'every non-procedural LCD path invalidates the copy'
+for f in ('src/ScreenImage.cpp', 'src/TouchMenu.cpp'):
+    assert (root / f).read_text(encoding='utf-8').count('EmotionController::invalidateFaceCopy();') == 2, f
+gl = (root / 'src/GeminiLiveProbe.cpp').read_text(encoding='utf-8')
+assert 'if (reacting && !waved) react(ReactionPolicy::Goodbye);  // nod with the sleep face' in gl, 'local stop never repeats the goodbye'
 print('v106 wiring ok')

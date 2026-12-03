@@ -22,7 +22,10 @@ int main() {
   assert(!isStopUtterance("Hej!") && !isStopUtterance("Hej hej"));
   assert(!isStopUtterance("Tack!") && !isStopUtterance("Nej tack.") && !isStopUtterance("Okej.") && !isStopUtterance(""));
   assert(!isStopUtterance("Sluta lyssna på musiken"));
-  assert(!isStopUtterance("Hejdå sluta"));  // mixed phrases are not one repeated phrase
+  assert(isStopUtterance("Hejdå sluta"));  // v106: any sequence of stop phrases
+  assert(isStopUtterance("Du kan sluta lyssna, godnatt."));  // 2026-12-02 camera test: was 3.3 s slower
+  assert(isStopUtterance("Okej, sluta lyssna. Hejdå!"));
+  assert(!isStopUtterance("Sluta lyssna på musiken"));  // every word must be part of a stop phrase
   assert(!isStopUtterance(std::string(200, 'a')));
   assert(!isStopUtterance(std::string("sluta lyssna ") + std::string(150, ' ')));  // over kMaxChars
   // Tokenizer keeps å/ä/ö and folds Å/Ä/Ö.

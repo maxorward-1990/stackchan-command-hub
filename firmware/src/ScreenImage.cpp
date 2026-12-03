@@ -1,3 +1,4 @@
+#include "EmotionController.h"
 #include <algorithm>
 #include "ScreenImage.h"
 #include "DeskApp.h"
@@ -36,6 +37,7 @@ bool showJpeg(const uint8_t* bytes, size_t size) {
  if (!bytes || size < 4 || size > 65536 || bytes[0] != 255 || bytes[1] != 216) return false;
  clear();
  auto& d = M5StackChan.Display();
+ EmotionController::invalidateFaceCopy();  // v106: direct LCD drawing
  d.wakeup(); d.fillScreen(TFT_BLACK);
  bool ok = d.drawJpg(bytes, size, 0, 0, d.width(), d.height(), 0, 0, 0.0f, 0.0f, datum_t::middle_center);
  until = ok ? millis() + 20000 : 0;
@@ -60,6 +62,7 @@ bool showInformation(JsonVariantConst content) {
    }
  } else return false;
  auto& d = M5StackChan.Display();
+ EmotionController::invalidateFaceCopy();  // v106: direct LCD drawing
  if (type == "text" || type == "list") {
    // Validate and wrap every UTF-8 glyph BEFORE changing the display. All
    // accepted content is retained in paged bottom panels, never truncated.
