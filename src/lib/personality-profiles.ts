@@ -22,12 +22,23 @@ const BASE_SV = "Svara på samma språk som användaren just talade, svenska ell
 const OLD_BASE_SV = "Tala uteslutande på ren, naturlig svenska. Blanda aldrig in norska eller danska ord eller uttal. Använd neutral rikssvenska (standardsvenska) med neutralt uttal, utan regional dialekt eller brytning som småländska, skånska eller norrländska.";
 /** Replaces the old forced-Swedish sentence in saved profiles and in the prompt read back from the robot. */
 export const migrateLanguagePrompt = (text: string) => text.split(OLD_BASE_SV).join(BASE_SV);
-export const DEFAULT_PROFILES: Profile[] = [
+/**
+ * Task 20 (owner 2026-12-03): the conversation rules that were tried on the robot via USB on 2026-12-01
+ * (Kebnekaise answer 32 s -> 5 s, no needless search). "Använd" sends a profile's prompt, so every profile needs them.
+ */
+export const SHORT_ANSWERS_SV = "Svara kort: högst två till tre meningar, om jag inte ber om mer. Använd webbsökning bara för aktuella eller färska uppgifter (väder, nyheter, priser, resultat, händelser) eller när du verkligen inte vet; svara direkt på allmänkunskap som du redan kan. Läs inte upp långa källförteckningar; nämn högst en källa. Använd control_lights bara när jag i mina senaste ord uttryckligen ber om lampor, uttag eller scener; hämta aldrig lamplistan i förväg. När jag säger sluta lyssna, hejdå eller liknande: anropa end_session direkt utan andra verktyg.";
+/** Storage flag: the rules are added to saved profiles once, so removing them from a profile sticks. */
+export const SHORT_ANSWERS_FLAG = "sc.profiles.short_answers_v1";
+/** Appends the rules to every profile whose system prompt lacks them (marker: "Svara kort: högst"). */
+export const addShortAnswers = (profiles: Profile[]): Profile[] =>
+  profiles.map((p) => (p.system.includes("Svara kort: högst") ? p : { ...p, system: [p.system.trim(), SHORT_ANSWERS_SV].filter(Boolean).join(" ") }));
+const DEFAULTS_BASE: Profile[] = [
   { id: "desk", name: "Skrivbordsassistent", system: BASE_SV + " Svara kort och sakligt, max 2–3 meningar.", persona: "Lugn, hjälpsam och rak. Inget smicker." },
   { id: "buddy", name: "Lekfull kompis", system: BASE_SV, persona: "Glad, nyfiken och skämtsam. Använd gester ofta och ställ gärna en motfråga." },
   { id: "tech", name: "Teknisk rådgivare", system: BASE_SV + " Skilj på verifierade fakta och uppskattningar. Säg när du inte vet.", persona: "Noggrann och utmanande. Peka ut svagheter i resonemang." },
   { id: "research", name: "Forskare", system: BASE_SV + " Använd lookup_wikipedia för faktafrågor där källa spelar roll och nämn källan. Säg tydligt vad som kommer från Wikipedia och vad som är din egen kunskap.", persona: "Saklig och källkritisk." },
 ];
+export const DEFAULT_PROFILES: Profile[] = addShortAnswers(DEFAULTS_BASE);
 
 /** The character part of the robot's personality settings; keys the firmware does not report are left out. */
 export function pickLook(p: Partial<Personality>): ProfileLook {

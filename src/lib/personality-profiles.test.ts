@@ -76,3 +76,14 @@ describe("profilesMissingFrom", () => {
     expect(profilesMissingFrom(DEFAULT_PROFILES, "x")).toEqual([]);
   });
 });
+
+describe("task 20 short-answer rules", () => {
+  it("are added once to profiles that lack them and kept in defaults", async () => {
+    const { addShortAnswers, SHORT_ANSWERS_SV, DEFAULT_PROFILES } = await import("./personality-profiles");
+    const once = addShortAnswers([{ id: "a", name: "A", system: "Var Michael. ", persona: "" }, { id: "b", name: "B", system: "", persona: "" }]);
+    expect(once[0]!.system).toBe("Var Michael. " + SHORT_ANSWERS_SV);
+    expect(once[1]!.system).toBe(SHORT_ANSWERS_SV);
+    expect(addShortAnswers(once)).toEqual(once);
+    expect(DEFAULT_PROFILES.every((p) => p.system.endsWith(SHORT_ANSWERS_SV))).toBe(true);
+  });
+});
