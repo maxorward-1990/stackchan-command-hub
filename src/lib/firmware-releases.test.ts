@@ -12,9 +12,9 @@ describe("flash safety", () => {
   it("never erases flash (keeps Wi-Fi, key and prompts)", () => {
     for (const r of RELEASES) expect(flashPlan(r).eraseAll).toBe(false);
   });
-  it("v103 is the official recommendation (baseline since 2026-11-30)", () => {
-    expect(LATEST.id).toBe("v103");
-    expect(LATEST.md5).toBe("fff803a9d3256a092e2eb4b1e41522dc");
+  it("v108 is the recommendation (verified by the owner 2026-12-03; v103 stays the baseline)", () => {
+    expect(LATEST.id).toBe("v108");
+    expect(LATEST.md5).toBe("e145b282c29649c80a5a0f7603040a5e");
     expect(LATEST.experimental).toBeFalsy();
   });
   it("v84 stays offered as the older baseline", () => expect(OFFERED.some((r) => r.id === "v84")).toBe(true));
@@ -24,7 +24,7 @@ describe("flash safety", () => {
     expect(release?.md5).toBe("40477c96789e2a482670a6c00cc527b0");
     expect(release?.size).toBe(3113968);
     expect(release && flashPlan(release).images[0]?.address).toBe(0x10000);
-    expect(LATEST.id).toBe("v103");
+    expect(LATEST.id).not.toBe("v80");
   });
   it("v79 is an experimental camera-clock build, still not the recommendation", () => {
     const release = RELEASES.find(r => r.id === "v79");
