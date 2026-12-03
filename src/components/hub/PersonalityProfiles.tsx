@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useLocal } from "@/lib/use-local";
 import { robot } from "@/lib/gemini-robot";
 import { IS_PREVIEW, readPreviewStored, readStored, writeStored } from "@/lib/app-storage";
-import { DEFAULT_PROFILES, SHORT_ANSWERS_FLAG, addShortAnswers, isPromptOnly, migrateLanguagePrompt, normalizeProfiles, profilesMissingFrom, type Profile, type ProfileLook } from "@/lib/personality-profiles";
+import { DEFAULT_PROFILES, SHORT_ANSWERS_FLAG, shortAnswersForDefaults, isPromptOnly, migrateLanguagePrompt, normalizeProfiles, profilesMissingFrom, type Profile, type ProfileLook } from "@/lib/personality-profiles";
 import { FACE_KEYS, FACE_LABELS, FACE_MAX_BASE64, sendFaces, type FaceKey, type ProfileFaces } from "@/lib/face-images";
 import { fitJpeg } from "@/lib/jpeg-fit";
 import type { RobotReactions } from "./ReactionsEditor";
@@ -45,10 +45,10 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
     try { return profilesMissingFrom(profiles, JSON.parse(readPreviewStored("sc.profiles") ?? "null")); } catch { return []; }
   })();
 
-  /** Task 20: once per browser, every saved profile gets the short-answer rules (the flag keeps later removals). */
+  /** Task 20: once per browser, the saved built-in profiles get the short-answer rules (own characters never). */
   useEffect(() => {
     if (readStored(SHORT_ANSWERS_FLAG)) return;
-    setStored(addShortAnswers(normalizeProfiles(stored)));
+    setStored(shortAnswersForDefaults(normalizeProfiles(stored), readStored("sc.profiles.short_answers_v1") === "1"));
     writeStored(SHORT_ANSWERS_FLAG, "1");
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -86,4 +86,14 @@ describe("task 20 short-answer rules", () => {
     expect(addShortAnswers(once)).toEqual(once);
     expect(DEFAULT_PROFILES.every((p) => p.system.endsWith(SHORT_ANSWERS_SV))).toBe(true);
   });
+  it("go only into built-in profiles and are removed again from own characters", async () => {
+    const { shortAnswersForDefaults, SHORT_ANSWERS_SV } = await import("./personality-profiles");
+    const own = { id: "x", name: "Michael", system: "Var Michael.", persona: "" };
+    const desk = { id: "desk", name: "Skrivbord", system: "Kort.", persona: "" };
+    const out = shortAnswersForDefaults([own, desk], false);
+    expect(out[0]).toEqual(own);
+    expect(out[1]!.system).toBe("Kort. " + SHORT_ANSWERS_SV);
+    const undone = shortAnswersForDefaults([{ ...own, system: "Var Michael. " + SHORT_ANSWERS_SV }], true);
+    expect(undone[0]!.system).toBe("Var Michael.");
+  });
 });

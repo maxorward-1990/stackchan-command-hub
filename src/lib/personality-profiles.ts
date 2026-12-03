@@ -27,11 +27,23 @@ export const migrateLanguagePrompt = (text: string) => text.split(OLD_BASE_SV).j
  * (Kebnekaise answer 32 s -> 5 s, no needless search). "Använd" sends a profile's prompt, so every profile needs them.
  */
 export const SHORT_ANSWERS_SV = "Svara kort: högst två till tre meningar, om jag inte ber om mer. Använd webbsökning bara för aktuella eller färska uppgifter (väder, nyheter, priser, resultat, händelser) eller när du verkligen inte vet; svara direkt på allmänkunskap som du redan kan. Läs inte upp långa källförteckningar; nämn högst en källa. Använd control_lights bara när jag i mina senaste ord uttryckligen ber om lampor, uttag eller scener; hämta aldrig lamplistan i förväg. När jag säger sluta lyssna, hejdå eller liknande: anropa end_session direkt utan andra verktyg.";
-/** Storage flag: the rules are added to saved profiles once, so removing them from a profile sticks. */
-export const SHORT_ANSWERS_FLAG = "sc.profiles.short_answers_v1";
+/** Storage flag: the rules are added to the saved built-in profiles once, so a later removal sticks. */
+export const SHORT_ANSWERS_FLAG = "sc.profiles.short_answers_v2";
+const DEFAULT_IDS = ["desk", "buddy", "tech", "research"];
+const hasRules = (p: Profile) => p.system.includes("Svara kort: högst");
 /** Appends the rules to every profile whose system prompt lacks them (marker: "Svara kort: högst"). */
 export const addShortAnswers = (profiles: Profile[]): Profile[] =>
-  profiles.map((p) => (p.system.includes("Svara kort: högst") ? p : { ...p, system: [p.system.trim(), SHORT_ANSWERS_SV].filter(Boolean).join(" ") }));
+  profiles.map((p) => (hasRules(p) ? p : { ...p, system: [p.system.trim(), SHORT_ANSWERS_SV].filter(Boolean).join(" ") }));
+/**
+ * Owner 2026-12-03: the rules belong only in the built-in profiles, never in the owner's own characters.
+ * Also undoes the first version (v1 flag), which had added them to every saved profile.
+ */
+export const shortAnswersForDefaults = (profiles: Profile[], undoV1: boolean): Profile[] =>
+  profiles.map((p) => {
+    if (DEFAULT_IDS.includes(p.id)) return addShortAnswers([p])[0]!;
+    if (!undoV1 || !p.system.includes(SHORT_ANSWERS_SV)) return p;
+    return { ...p, system: p.system.split(SHORT_ANSWERS_SV).join("").trim() };
+  });
 const DEFAULTS_BASE: Profile[] = [
   { id: "desk", name: "Skrivbordsassistent", system: BASE_SV + " Svara kort och sakligt, max 2–3 meningar.", persona: "Lugn, hjälpsam och rak. Inget smicker." },
   { id: "buddy", name: "Lekfull kompis", system: BASE_SV, persona: "Glad, nyfiken och skämtsam. Använd gester ofta och ställ gärna en motfråga." },
