@@ -6,7 +6,7 @@
 #include <cstddef>
 
 namespace WakeWordPolicy {
-constexpr uint32_t kQuietAfterConversationMs = 1500; // let speaker/I2S settle after a session
+constexpr uint32_t kQuietAfterConversationMs = 500;  // v107: was 1500; speaker playback is gated separately (speaking)
 constexpr uint32_t kRetryAfterFailureMs = 30000;     // mic/model start failure backoff
 constexpr uint16_t kDefaultThresholdMilli = 490;
 inline bool validThresholdMilli(long value) { return value >= 450 && value <= 750; }

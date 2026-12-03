@@ -49,7 +49,7 @@ alloc = wake.split('chunk * WakeWordPolicy::kCaptureChunks * sizeof(int16_t),', 
 assert alloc.lstrip().startswith('MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));')
 assert 'M5.Mic.record(bufs[idx], chunk * WakeWordPolicy::kCaptureChunks, 16000)' in wake
 assert 'int16_t* pcm = capture + part * chunk;' in wake
-assert 'custom-v106' in version
+assert 'custom-v10' in version  # v106 or a later batch
 assert 'xTaskCreatePinnedToCore(serialBeginTask, "serial_begin", 4096, nullptr, 5, nullptr, 0)' in main, "USB ISR must live on core 0"
 assert 'beginSerialOnCore0();' in main and main.count('Serial.begin(115200);') == 2, 'only the helper task and its fallback begin Serial'
 emo = (root / 'src/EmotionController.cpp').read_text(encoding='utf-8')
@@ -60,3 +60,8 @@ for f in ('src/ScreenImage.cpp', 'src/TouchMenu.cpp'):
 gl = (root / 'src/GeminiLiveProbe.cpp').read_text(encoding='utf-8')
 assert 'if (reacting && !waved) react(ReactionPolicy::Goodbye);  // nod with the sleep face' in gl, 'local stop never repeats the goodbye'
 print('v106 wiring ok')
+
+# v107: the mic's I2S DMA is allocated before WakeNet takes internal RAM; the goodbye nod is not delayed by idle centering.
+wl = wake.split('bool loop(bool mayListen) {', 1)[1]
+assert wl.index('M5.Mic.begin()') < wl.index('load()')
+assert 'gemini.reactionMotionPending();' in main and '!gemini.reactionBusy() &&' in main

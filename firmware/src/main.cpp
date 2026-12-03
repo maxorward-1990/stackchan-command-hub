@@ -898,7 +898,7 @@ void loop() {
     w.recording = gemini.isRecording(); w.speaking = gemini.isSpeaking() || M5.Speaker.isPlaying();
     w.conversation = busy || gemini.isConnecting(); w.camera = CameraStream::active(); w.menu = TouchMenu::active();
     w.diagnostics = AudioDiagnostics::busy() || servoGestures.active() || M5StackChan.Motion.isMoving() || memoryGuard.pauseWake(guardNow) ||
-                    gemini.reactionBusy();  // v92: no wake-word start between a goodbye face and its nod
+                    gemini.reactionMotionPending();  // v92: no wake-word start between a goodbye face and its nod (v107: face restore does not wait)
     w.search = WebResearch::busy() || SmartHome::busy() || InternetVisual::busy();
     if (!WakeWord::listening() && heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) < 8192) w.search = true;  // Start-only I2S DMA guard
     uint32_t nowW = millis();
@@ -986,6 +986,7 @@ void loop() {
   }
   now = millis();
   if (!DeskApp::fullscreen() && !FocusApp::fullscreen() && !TouchMenu::active() && !CameraStream::active() && !gemini.isReady() && !gemini.isRecording() && !gemini.isSpeaking() &&
+      !gemini.reactionBusy() &&  // v107: a goodbye reaction's neutral face is not idle; centering here delayed its nod ~1 s
       emotion.currentEmotion() == "neutral" && g_last_human_activity_ms &&
       PersonalityPolicy::sleepDue(Personality::get().sleepAfterS, now - g_last_human_activity_ms)) {
     Serial.println("Status: boot idle -> sleep");

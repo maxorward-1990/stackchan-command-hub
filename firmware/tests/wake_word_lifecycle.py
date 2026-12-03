@@ -167,6 +167,11 @@ int main(int argc, char**) {
   createFails = true;
   assert(!WakeWord::loop(true) && WakeWord::available() && allocations == 0);
   createFails = false;
+  // v107 regression: while Gemini owns the mic, the main loop calls loop(false)/stop() every pass; they must not end it.
+  M5.Mic.active = true;
+  assert(!WakeWord::loop(false)); WakeWord::stop();
+  assert(M5.Mic.active);
+  M5.Mic.active = false;
   // Failure at each of the three PCM allocations must leave no partial buffers.
   for (int i = 1; i <= 3; ++i) {
     failAllocAt = allocAttempts + i;

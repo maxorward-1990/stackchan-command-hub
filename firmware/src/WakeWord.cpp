@@ -42,6 +42,8 @@ Summary summary{};
 bool summaryReady = false;
 uint32_t gapToReport = 0;
 
+bool micOwned = false;  // v107: this module started the mic
+
 void release() {
   if (running) {
     summary.listenedMs = millis() - startedMs; summary.captures = captures; summary.maxGapMs = maxGapMs;
@@ -51,6 +53,7 @@ void release() {
   uint32_t t0 = millis();
   while (M5.Mic.isRecording() && millis() - t0 < 300) vTaskDelay(pdMS_TO_TICKS(5));
   if (M5.Mic.isRunning()) M5.Mic.end();
+  micOwned = false;
   head = pending = 0;
   running = false;
 }
@@ -62,6 +65,9 @@ void memoryLog(const char* phase) {
 }
 
 void unload() {
+  // v107: end the mic only if the wake word started it (before load); stop() runs every loop pass while Gemini owns the mic
+  if (micOwned && M5.Mic.isRunning()) M5.Mic.end();
+  micOwned = false;
   if (shadow) { wn->destroy(shadow); shadow = nullptr; }
   if (wnData) { wn->destroy(wnData); wnData = nullptr; }
   for (auto& buf : bufs) { if (buf) heap_caps_free(buf); buf = nullptr; }
@@ -177,8 +183,11 @@ bool loop(bool mayListen) {
   if (!running) {
     if (M5.Speaker.isPlaying()) return false;
     if (M5.Speaker.isRunning()) M5.Speaker.end();
+    // v107 (task 23): start the mic before creating WakeNet so its I2S DMA gets the largest internal block first;
+    // after a search or image the model left too little contiguous RAM and the mic failed to start.
+    if (!micOwned && !M5.Mic.begin()) { stop(); failMs = millis() | 1; noteProblem("mic_start_failed"); Serial.println("[WAKE] mic start failed"); return false; }
+    micOwned = true;
     if (!wnData && !load()) return false;
-    if (!M5.Mic.begin()) { stop(); failMs = millis() | 1; noteProblem("mic_start_failed"); Serial.println("[WAKE] mic start failed"); return false; }
     // Do not call WakeNet clean(): this bundled histackchan model crashes in
     // its reset implementation (v50 LoadProhibited). The model
     // instance is recreated after pauses; completed captures below are always fresh.

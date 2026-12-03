@@ -57,6 +57,8 @@ class GeminiLiveProbe {
   bool isSpeaking() const { return speaking_; }
   // v92: a reaction gesture or goodbye/error face is still pending (keeps the wake word from starting in between).
   bool reactionBusy() const { return !reaction_queue_.empty() || reaction_face_ms_ != 0; }
+  // v107: only a queued reaction gesture holds the wake word; restoring the goodbye face afterwards does not
+  bool reactionMotionPending() const { return !reaction_queue_.empty(); }
   bool warmIdle() const { return warm_idle_; }  // v86: connected but idle (mic off) after a turn
   bool continuousConversation() const { return continuous_conversation_; }
   bool isMicReadyForSpeech() const { return mic_ready_for_speech_; }

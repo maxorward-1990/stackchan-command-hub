@@ -15,8 +15,8 @@ int main() {
   a = idle; a.menu = true; assert(!mayListen(a));
   a = idle; a.diagnostics = true; assert(!mayListen(a));
   a = idle; a.search = true; assert(!mayListen(a));
-  a = idle; a.sinceConversationEndMs = 1499; assert(!mayListen(a));
-  a.sinceConversationEndMs = 1500; assert(mayListen(a));
+  a = idle; a.sinceConversationEndMs = 499; assert(!mayListen(a));
+  a.sinceConversationEndMs = 500; assert(mayListen(a));
   a = idle; a.sinceFailureMs = 29999; assert(!mayListen(a));
   a.sinceFailureMs = 30000; assert(mayListen(a));
   // v97 near-miss log: once per 2 s, wrap-safe; the shadow threshold is the lowest WakeNet accepts.
