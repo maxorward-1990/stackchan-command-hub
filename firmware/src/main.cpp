@@ -669,7 +669,11 @@ static NfcTagPolicy::Trigger g_nfc_trigger;
 static NfcTagPolicy::FieldGuard g_nfc_field;  // a phone at the head also presses the head sensor
 // A phone's field was detected: serve only the tag for up to NfcTagPolicy::kWindowMs (blocks the loop).
 static void nfcWindow() {
-  RingLog::note("[NFC] phone field: serving the tag\n");
+  {  // diagnosis: servo motion (motor noise, moving antenna) and head pads (phone/finger on top) at the start
+    const auto& in = M5StackChan.TouchSensor.getIntensities();
+    RingLog::note("[NFC] phone field: serving the tag servo_moving=%d gesture=%d head_pads=%u,%u,%u\n",
+                  M5StackChan.Motion.isMoving(), servoGestures.active(), in[0], in[1], in[2]);
+  }
   WakeWord::stop();  // its mic task must not compete with the tag (restarted by the main loop when idle)
   const bool radio = NfcTag::wifiOffInWindow() && WiFi.status() == WL_CONNECTED;
   if (radio) esp_wifi_stop();  // experiment: is Wi-Fi drowning the tag's answer?
@@ -838,8 +842,12 @@ void loop() {
                     static_cast<unsigned long>(millis() - headSince), headPeak);
     headDown = down;
     if (speaking) touched = false;
-    // v110: a phone held to the robot for its NFC tag also presses the head sensor
-    if (touched && g_nfc_field.quiet(millis())) { RingLog::note("[TOUCH] head ignored: phone at the NFC tag\n"); touched = false; }
+    // v110: a phone held to the robot for its NFC tag also presses the head sensor, so with the tag present a
+    // head touch starts neither a conversation nor an app (owner 2026-12-04: the screen and the wake word do)
+    if (touched && NfcTag::present()) {
+      RingLog::note(g_nfc_field.quiet(millis()) ? "[TOUCH] head ignored: phone at the NFC tag\n" : "[TOUCH] head ignored (NFC robot)\n");
+      touched = false;
+    }
   }
   stallMark("head_touch");  // v106
   if (touched && (!robotBusy() || RobotApps::running()) && RobotApps::onHeadTouch()) { touched = false; g_last_human_activity_ms = millis(); }  // v85: an app owns head touch (v89: also while it talks)

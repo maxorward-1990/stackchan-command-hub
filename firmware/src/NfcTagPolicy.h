@@ -104,7 +104,7 @@ struct BleWindow {
 // 2026-12-04: main-loop polling read 0-1/10, a 1 ms task sharing the I2C bus read 0/10 (still at modulation
 // 0x5F), an exclusive tight loop read 10/10 and 14/14 (0x0F).
 // The window closes kDoneGraceMs after a phone has read the tag and left the field, else after kWindowMs.
-constexpr uint32_t kWindowMs = 3000;
+constexpr uint32_t kWindowMs = 5000;
 constexpr uint8_t kPassiveTargetModulation = 0x0F;  // ST25R3916 reg 0x29: strongest answer (library default 0x5F)
 constexpr uint32_t kDoneGraceMs = 300;
 struct Window {
@@ -118,7 +118,7 @@ struct Window {
 
 // After a window the detector is ignored for a while: a phone left lying on the robot keeps polling, and
 // each poll must not freeze the robot again (Android does not reopen a tag it has just read anyway).
-constexpr uint32_t kCooldownAfterReadMs = 10000;
+constexpr uint32_t kCooldownAfterReadMs = 1000;  // was 10 s: the robot was deaf to the next phone (2026-12-04 video)
 constexpr uint32_t kCooldownAfterMissMs = 1000;
 struct Trigger {
   uint32_t until = 0;
