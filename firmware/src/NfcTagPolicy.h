@@ -96,8 +96,42 @@ struct BleWindow {
   }
 };
 
-// A phone held against the head also touches the head sensor: while the reader's field is seen
-// and kFieldQuietMs after, head touches must not start a conversation.
+// Like a phone's NFC controller, the robot sleeps until the chip's external field detector fires: the
+// detector works with the oscillator off and latches "field on" until read, so the main loop only reads
+// the interrupt flags once per pass. A phone that gets no answer retries about every 0.6 s while it stays
+// near, so the first try may be missed: on a field the main loop is blocked and only the tag is served
+// (a phone needs answers within milliseconds; the chip does not finish anticollision alone). Tested
+// 2026-12-04: main-loop polling read 0-1/10, a 1 ms task sharing the I2C bus read 0/10 (still at modulation
+// 0x5F), an exclusive tight loop read 10/10 and 14/14 (0x0F).
+// The window closes kDoneGraceMs after a phone has read the tag and left the field, else after kWindowMs.
+constexpr uint32_t kWindowMs = 3000;
+constexpr uint8_t kPassiveTargetModulation = 0x0F;  // ST25R3916 reg 0x29: strongest answer (library default 0x5F)
+constexpr uint32_t kDoneGraceMs = 300;
+struct Window {
+  uint32_t start = 0, doneAt = 0;
+  bool done = false;
+  void begin(uint32_t now) { start = now; done = false; }
+  void sessionEnded(bool phoneRead, uint32_t now) { if (phoneRead) { done = true; doneAt = now; } }
+  bool over(uint32_t now) const { return now - start >= kWindowMs || (done && now - doneAt >= kDoneGraceMs); }
+};
+
+
+// After a window the detector is ignored for a while: a phone left lying on the robot keeps polling, and
+// each poll must not freeze the robot again (Android does not reopen a tag it has just read anyway).
+constexpr uint32_t kCooldownAfterReadMs = 10000;
+constexpr uint32_t kCooldownAfterMissMs = 1000;
+struct Trigger {
+  uint32_t until = 0;
+  bool armed = false;
+  bool ready(uint32_t now) const { return !armed || static_cast<int32_t>(now - until) >= 0; }
+  void windowEnded(bool phoneRead, uint32_t now) {
+    armed = true;
+    until = now + (phoneRead ? kCooldownAfterReadMs : kCooldownAfterMissMs);
+  }
+};
+
+// A phone held to the head also touches the head sensor: while a phone was seen and kFieldQuietMs after,
+// head touches must not start a conversation.
 constexpr uint32_t kFieldQuietMs = 3000;
 struct FieldGuard {
   uint32_t last = 0;
@@ -105,9 +139,5 @@ struct FieldGuard {
   void field(uint32_t now) { seen = true; last = now; }
   bool quiet(uint32_t now) const { return seen && now - last < kFieldQuietMs; }
 };
-
-// While a reader talks, answer in a tight loop for at most this long per main-loop pass.
-constexpr uint32_t kServeBurstMs = 300;
-constexpr uint32_t kSessionBurstWindowMs = 3000;  // tight serving only this long after the field appears
 
 }  // namespace NfcTagPolicy

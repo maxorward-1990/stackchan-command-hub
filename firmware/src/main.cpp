@@ -15,6 +15,7 @@
 #include "SerialCommandPolicy.h"
 #include "BleBridge.h"
 #include "NfcTag.h"
+#include <esp_wifi.h>
 #include "NfcTagPolicy.h"
 #include "FaceOverlay.h"
 static constexpr const char* kNfcUrl = "https://maxorward-1990.github.io/stackchan-command-hub/?via=nfc";
@@ -491,6 +492,7 @@ static void serialStatus() {
 }
 static constexpr uint32_t kApiReplyTxTimeoutMs = 500;  // v106: see Verb::Api
 static void handleSerialCommand(const String& line) {
+  if (line.startsWith("nfc")) { NfcTag::console(line); return; }  // v110 experiment
   using namespace SerialCommandPolicy;
   Command c = parse(std::string(line.c_str()));
   switch (c.verb) {
@@ -658,25 +660,42 @@ static void setupMenuAndBluetooth() {
 // opens a bounded Bluetooth window and shows the PIN, so the phone can connect (presence = tap).
 static NfcTagPolicy::BleWindow g_nfc_ble;
 static bool g_nfc_pin_shown = false;
-static NfcTagPolicy::FieldGuard g_nfc_field;  // phone at the head also presses the head sensor
 static void showBlePin(uint32_t ms) {
   char t[24]; snprintf(t, sizeof t, "BT-PIN %06u", (unsigned)BleBridge::pin());
   FaceOverlay::set("none", t, ms); emotion.forceRedraw(); g_nfc_pin_shown = true;
 }
 static bool robotBusy();
+static NfcTagPolicy::Trigger g_nfc_trigger;
+static NfcTagPolicy::FieldGuard g_nfc_field;  // a phone at the head also presses the head sensor
+// A phone's field was detected: serve only the tag for up to NfcTagPolicy::kWindowMs (blocks the loop).
+static void nfcWindow() {
+  RingLog::note("[NFC] phone field: serving the tag\n");
+  WakeWord::stop();  // its mic task must not compete with the tag (restarted by the main loop when idle)
+  const bool radio = NfcTag::wifiOffInWindow() && WiFi.status() == WL_CONNECTED;
+  if (radio) esp_wifi_stop();  // experiment: is Wi-Fi drowning the tag's answer?
+  const bool tapped = NfcTag::serveWindow();
+  if (radio) { esp_wifi_start(); esp_wifi_connect(); RingLog::note("[NFC] wifi restarted after the window\n"); }
+  const uint32_t now = millis();
+  g_last_human_activity_ms = now;
+  g_nfc_field.field(now);
+  g_nfc_trigger.windowEnded(tapped, now);
+  if (!tapped) return;
+  RingLog::note("[NFC] phone read the tag ble=%d connected=%d\n", BleBridge::enabled(), BleBridge::connected());
+  // experiment: Bluetooth start currently panics (btdm_controller_init), so the PIN window is off for NFC tests
+  //   if (g_nfc_ble.tap(now, BleBridge::enabled())) setBle(true);
+  //   if (BleBridge::enabled() && !BleBridge::connected()) showBlePin(NfcTagPolicy::kBleWindowMs);
+}
 static void serviceNfc() {
   const uint32_t now = millis();
-  const bool nfcTap = NfcTag::update(camera.ready() || CameraStream::active());
-  if (NfcTag::fieldPresent()) g_nfc_field.field(now);
-  if (nfcTap) {
-    g_last_human_activity_ms = now;
-    const bool busy = robotBusy();
-    RingLog::note("[NFC] phone read the tag ble=%d connected=%d busy=%d\n", BleBridge::enabled(), BleBridge::connected(), busy);
-    if (!busy) {
-      if (g_nfc_ble.tap(now, BleBridge::enabled())) setBle(true);
-      if (BleBridge::enabled() && !BleBridge::connected()) showBlePin(NfcTagPolicy::kBleWindowMs);
-    }
+  // The tag rests while the bus or the robot is taken: camera (owns the I2C bus), voice session, menu, diagnostics.
+  const bool paused = camera.ready() || CameraStream::active() || gemini.isConnecting() || gemini.isRecording() ||
+                      gemini.isSpeaking() || TouchMenu::active() || AudioDiagnostics::busy();
+  static bool wasPaused = true;
+  if (!paused && NfcTag::present()) {
+    const bool field = NfcTag::fieldWaiting();      // always read, so no stale flag survives a cooldown
+    if (field && !wasPaused && g_nfc_trigger.ready(now)) nfcWindow();  // first read after a pause may be stale
   }
+  wasPaused = paused;
   if (g_nfc_pin_shown && (BleBridge::connected() || !BleBridge::enabled())) {
     g_nfc_pin_shown = false; FaceOverlay::clear(); emotion.forceRedraw();
   }
@@ -819,7 +838,8 @@ void loop() {
                     static_cast<unsigned long>(millis() - headSince), headPeak);
     headDown = down;
     if (speaking) touched = false;
-    if (touched && g_nfc_field.quiet(millis())) { RingLog::note("[TOUCH] head ignored: phone at the NFC tag\n"); touched = false; }  // v110
+    // v110: a phone held to the robot for its NFC tag also presses the head sensor
+    if (touched && g_nfc_field.quiet(millis())) { RingLog::note("[TOUCH] head ignored: phone at the NFC tag\n"); touched = false; }
   }
   stallMark("head_touch");  // v106
   if (touched && (!robotBusy() || RobotApps::running()) && RobotApps::onHeadTouch()) { touched = false; g_last_human_activity_ms = millis(); }  // v85: an app owns head touch (v89: also while it talks)
