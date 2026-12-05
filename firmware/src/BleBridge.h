@@ -6,8 +6,14 @@
 
 namespace BleBridge {
 bool begin(const String& deviceName);  // starts advertising, picks a new PIN
-void end();                            // stops and frees the BLE stack
+void end();                            // stops advertising and drops the peer; the stack idles until restart
 bool enabled();
+// Task 27: the controller's RAM is kept at boot only when wanted (NVS flag or restart request);
+// without it begin() refuses, and the caller restarts with restartWithBluetooth().
+bool memoryKept();                     // false again after end(): a restart is needed
+bool restartRequested();               // this boot came from restartWithBluetooth()
+void setKeepAtBoot(bool on);           // NVS mirror of "start at boot", read before LittleFS exists
+void restartWithBluetooth();           // does not return
 bool connected();
 uint32_t pin();
 bool takeLine(String& out);            // next complete command line from the phone

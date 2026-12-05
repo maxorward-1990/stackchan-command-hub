@@ -1,6 +1,10 @@
 #include "BleBridge.h"
 #include <NimBLEDevice.h>
 #include <esp_random.h>
+#include <esp_attr.h>
+#include <esp_system.h>
+#include <nvs.h>
+#include "BleMemoryPolicy.h"
 
 namespace {
 const char* kSvc = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
@@ -19,6 +23,25 @@ String g_partial;
 String g_queue[kMaxQueued];
 size_t g_head = 0, g_count = 0;
 uint16_t g_mtu = 23;
+// Task 27: whether the controller memory survived initArduino (see BleMemoryPolicy.h).
+RTC_NOINIT_ATTR uint32_t g_restartWord;  // survives esp_restart, garbage after power-on
+bool g_memDecided = false, g_memKept = false, g_restartRequested = false;
+constexpr const char* kNvsNs = "stackchan_ble";
+bool nvsAtBoot() {
+  nvs_handle_t h; uint8_t v = 0;
+  if (nvs_open(kNvsNs, NVS_READONLY, &h) != ESP_OK) return false;
+  nvs_get_u8(h, "at_boot", &v); nvs_close(h);
+  return v == 1;
+}
+bool decideMemory() {
+  if (!g_memDecided) {
+    g_memDecided = true;
+    g_restartRequested = g_restartWord == BleMemoryPolicy::kRestartMagic;
+    g_restartWord = 0;  // one-shot
+    g_memKept = BleMemoryPolicy::keepMemory(nvsAtBoot(), g_restartRequested ? BleMemoryPolicy::kRestartMagic : 0);
+  }
+  return g_memKept;
+}
 
 class ServerCb : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer*, ble_gap_conn_desc* d) override {
@@ -38,6 +61,7 @@ class ServerCb : public NimBLEServerCallbacks {
 };
 class RxCb : public NimBLECharacteristicCallbacks {
   void onWrite(NimBLECharacteristic* c) override {
+    if (g_stopping) return;  // switched off: the stack still runs until the next restart
     std::string v = c->getValue();
     portENTER_CRITICAL(&g_mux);
     for (char ch : v) {
@@ -54,9 +78,29 @@ class RxCb : public NimBLECharacteristicCallbacks {
 ServerCb g_serverCb; RxCb g_rxCb;
 }  // namespace
 
+// Strong override of the Arduino core's weak bleInUse(), asked once in initArduino.
+extern "C" bool bleInUse(void) { return decideMemory(); }
+
 namespace BleBridge {
+bool memoryKept() { return decideMemory(); }
+bool restartRequested() { decideMemory(); return g_restartRequested; }
+void setKeepAtBoot(bool on) {
+  nvs_handle_t h;
+  if (nvs_open(kNvsNs, NVS_READWRITE, &h) != ESP_OK) return;
+  nvs_set_u8(h, "at_boot", on ? 1 : 0); nvs_commit(h); nvs_close(h);
+}
+void restartWithBluetooth() {
+  g_restartWord = BleMemoryPolicy::kRestartMagic;
+  Serial.println("BLE: restarting so the Bluetooth memory is kept");
+  delay(50);  // no Serial.flush(): it can block when no USB host reads
+  esp_restart();
+}
 bool begin(const String& name) {
   if (g_enabled) return true;
+  if (!memoryKept()) {  // the controller would panic in btdm_controller_init
+    Serial.println("BLE: start refused, controller memory was released at boot");
+    return false;
+  }
   g_stopping = false; g_readvertise = false;
   g_pin = 100000 + (esp_random() % 900000);
   NimBLEDevice::init(name.c_str());
@@ -66,7 +110,7 @@ bool begin(const String& name) {
   NimBLEDevice::setSecurityPasskey(g_pin);
   NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);    // PIN is shown on the LCD
   NimBLEServer* s = NimBLEDevice::createServer();
-  s->setCallbacks(&g_serverCb);
+  s->setCallbacks(&g_serverCb, false);  // static object: NimBLE must not delete it in deinit (task 27 crash)
   NimBLEService* svc = s->createService(kSvc);
   g_tx = svc->createCharacteristic(kTx, NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::READ_ENC | NIMBLE_PROPERTY::READ_AUTHEN);
   NimBLECharacteristic* rx = svc->createCharacteristic(kRx, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::WRITE_ENC | NIMBLE_PROPERTY::WRITE_AUTHEN);
@@ -84,12 +128,18 @@ void end() {
   if (!g_enabled) return;
   g_stopping = true; g_readvertise = false;
   g_enabled = false; g_tx = nullptr;
+  // Task 27: no NimBLEDevice::deinit here. Deinit raced the NimBLE host task (core 0 panic, PC 0, in
+  // host_task) and the controller cannot be initialised again in the same boot anyway
+  // (esp_bt_controller_init "Malloc failed"). Off = no advertising, no peer, no commands; the memory
+  // is given back at the next restart unless "start at boot" keeps it. Switching on again restarts.
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
   if (adv && adv->isAdvertising()) adv->stop();
-  NimBLEDevice::deinit(true);
+  if (NimBLEServer* srv = NimBLEDevice::getServer())
+    for (uint16_t id : srv->getPeerDevices()) srv->disconnect(id);
+  decideMemory(); g_memKept = false;
   g_connected = false;
   portENTER_CRITICAL(&g_mux); g_count = 0; g_partial = ""; portEXIT_CRITICAL(&g_mux);
-  Serial.println("BLE: off");
+  Serial.println("BLE: off (stack stays idle until restart)");
 }
 bool enabled() { return g_enabled; }
 bool connected() { return g_enabled && g_connected; }

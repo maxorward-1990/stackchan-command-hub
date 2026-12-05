@@ -14,6 +14,7 @@
 #include "SmartHome.h"
 #include "SerialCommandPolicy.h"
 #include "BleBridge.h"
+#include "BleMemoryPolicy.h"
 #include "NfcTag.h"
 #include <esp_wifi.h>
 #include "NfcTagPolicy.h"
@@ -572,6 +573,7 @@ static bool bleAtBoot() {
 static void setBleAtBoot(bool on) {
   File f = storage.open(kBleBootPath, FILE_WRITE);
   if (f) { f.print(on ? "1" : "0"); f.close(); }
+  BleBridge::setKeepAtBoot(on);  // read by bleInUse() before LittleFS exists
   Serial.printf("BLE: start at boot=%d\n", on);
 }
 static String bleName() {
@@ -581,7 +583,18 @@ static String bleName() {
 }
 // ESP32-S3 shares one 2.4 GHz radio: the coexistence driver aborts if BLE starts
 // while Wi-Fi modem sleep is off. Enable modem sleep before BLE, restore after.
+static uint32_t g_ble_restart_at = 0;  // task 27: restart pending so Bluetooth gets its memory
+static void scheduleBleRestart(const char* why) {
+  if (g_ble_restart_at) return;
+  g_ble_restart_at = millis() + BleMemoryPolicy::kRestartDelayMs;
+  RingLog::note("[BLE] restart to start Bluetooth (%s)\n", why);
+  FaceOverlay::set("none", "Startar om for Bluetooth", BleMemoryPolicy::kRestartDelayMs + 2000); emotion.forceRedraw();
+}
 static void setBle(bool on) {
+  if (on && BleMemoryPolicy::enable(BleBridge::memoryKept()) == BleMemoryPolicy::Action::Restart) {
+    scheduleBleRestart("switched on");
+    return;
+  }
   if (on) {
     if (WiFi.getMode() != WIFI_OFF) WiFi.setSleep(true);
     if (!BleBridge::begin(bleName()) && WiFi.getMode() != WIFI_OFF) WiFi.setSleep(false);
@@ -600,6 +613,7 @@ static String bleApi(bool post, const String& body) {
   JsonDocument out;
   out["ok"] = true; out["enabled"] = BleBridge::enabled(); out["connected"] = BleBridge::connected();
   out["at_boot"] = bleAtBoot(); out["name"] = bleName();
+  out["restarting"] = g_ble_restart_at != 0;  // task 27: Bluetooth comes up after the restart
   String s; serializeJson(out, s); return "200 " + s;
 }
 static String routeApi(bool post, const String& path, const String& body) {
@@ -654,7 +668,16 @@ static void setupMenuAndBluetooth() {
   h.rappImportSd = []() { Serial.println("[APP] menu: SD-kort"); String r = RobotApps::importSd(); Serial.printf("[APP] SD: %s\n", r.c_str()); return r; };
   h.rappStatus = []() { return RobotApps::statusLine(); };
   TouchMenu::begin(h);
-  if (bleAtBoot()) setBle(true);
+  {
+    const bool want = bleAtBoot();
+    if (want) BleBridge::setKeepAtBoot(true);  // older firmware wrote only the LittleFS flag
+    switch (BleMemoryPolicy::boot(want, BleBridge::restartRequested(), BleBridge::memoryKept())) {
+      case BleMemoryPolicy::Action::Start: setBle(true); break;
+      case BleMemoryPolicy::Action::Restart: scheduleBleRestart("start at boot"); break;
+      case BleMemoryPolicy::Action::Fail: RingLog::note("[BLE] memory still released after restart, Bluetooth stays off\n"); break;
+      case BleMemoryPolicy::Action::None: break;
+    }
+  }
 }
 // v110: a phone reading the body's NFC tag opens Command Hub; when the robot is free it also
 // opens a bounded Bluetooth window and shows the PIN, so the phone can connect (presence = tap).
@@ -682,9 +705,8 @@ static void serviceNfc() {
   }
   if (NfcTag::drainEvents()) {
     RingLog::note("[NFC] phone read the tag ble=%d connected=%d\n", BleBridge::enabled(), BleBridge::connected());
-    // experiment: Bluetooth start currently panics (btdm_controller_init), so the PIN window is off for NFC tests
-    //   if (g_nfc_ble.tap(now, BleBridge::enabled())) setBle(true);
-    //   if (BleBridge::enabled() && !BleBridge::connected()) showBlePin(NfcTagPolicy::kBleWindowMs);
+    // Task 27: starting Bluetooth needs a restart unless it is already on, so a tap only shows the PIN then.
+    if (BleBridge::enabled() && !BleBridge::connected()) showBlePin(NfcTagPolicy::kBleWindowMs);
   }
   if (g_nfc_pin_shown && (BleBridge::connected() || !BleBridge::enabled())) {
     g_nfc_pin_shown = false; FaceOverlay::clear(); emotion.forceRedraw();
@@ -720,6 +742,7 @@ static bool robotBusy() {
   return (gemini.isReady() && !gemini.warmIdle()) || gemini.isConnecting() || gemini.continuousConversation() || gemini.isRecording() || gemini.canInterrupt() || gemini.toolPending() || AudioDiagnostics::busy() || TouchMenu::active() || CameraStream::active() || WebResearch::busy() || InternetVisual::busy() || SmartHome::busy();
 }
 void loop() {
+  if (g_ble_restart_at && static_cast<int32_t>(millis() - g_ble_restart_at) >= 0) BleBridge::restartWithBluetooth();
   PerfMonitor::loopStart();
   uint32_t loopStarted = micros();
   stallMark("loop_start");  // v106: time since the previous pass's last mark (delay(10) + other tasks on this core)
