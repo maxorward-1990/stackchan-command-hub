@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { downloadProfile, jsonChunks, notInBrowser, notOnRobot, profileJson, profileProblem, robotProfileId, uploadProfile, type RobotProfileList } from "./robot-profiles";
-import type { Profile } from "./personality-profiles";
+import { differingParts, downloadProfile, facesMatch, jsonChunks, pullProfile, readRobotProfile, sameProfileText, syncDecision, notInBrowser, notOnRobot, profileJson, profileProblem, robotProfileId, uploadProfile, type RobotProfileList } from "./robot-profiles";
+import { normalizeProfiles, type Profile } from "./personality-profiles";
 
 const jpeg = (n: number) => btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, ...new Array(n - 6).fill(7), 0xff, 0xd9));
 const michael: Profile = { id: "0f8c2b1e-3d4a-4b5c-9d6e-7f8091a2b3c4", name: "Michael Scott", system: "Var Michael. Åäö.", persona: "Rolig", look: { eye: "blue" } as never, faces: { happy: jpeg(5000) } };
@@ -58,5 +58,57 @@ describe("v109 robot profiles", () => {
     expect(notOnRobot(local, list).map((p) => p.name)).toEqual(["Michael Scott"]);
     expect(notInBrowser(local, list).map((p) => p.name)).toEqual(["Pirat"]);
     expect(notOnRobot(local, null)).toEqual([]);
+  });
+  describe("two-way sync (2026-12-05)", () => {
+    const pic = jpeg(5000);
+    const base: Profile = { id: michael.id, name: "Michael", system: "Sök när jag ber.", persona: "Rolig", faces: { happy: pic } };
+    const sizes = { happy: 5000 };
+    const { faces: _f, ...bare } = base;
+    it("keeps the stamp through storage and sends it to the robot", () => {
+      expect(normalizeProfiles([{ ...base, updated: 42 }])[0]!.updated).toBe(42);
+      expect(normalizeProfiles([{ ...base, updated: "x" }])[0]!.updated).toBeUndefined();
+      expect(JSON.parse(profileJson({ ...base, updated: 42 })).updated).toBe(42);
+    });
+    it("compares text and pictures, not the stamp", () => {
+      expect(sameProfileText({ ...base, updated: 1 }, { ...bare, updated: 9 })).toBe(true);
+      expect(facesMatch(base.faces, sizes)).toBe(true);
+      expect(facesMatch(base.faces, { happy: 4999 })).toBe(false);
+      expect(facesMatch(undefined, {})).toBe(true);
+      expect(facesMatch(undefined, { sleep: 10 })).toBe(false);
+    });
+    it("lets the newer side win and asks when nobody can tell", () => {
+      const robotCopy: Profile = { ...base, system: "Ny text från roboten" };
+      expect(syncDecision(base, { ...base }, sizes)).toBe("same");
+      expect(syncDecision({ ...base, updated: 5 }, { ...robotCopy, updated: 9 }, sizes)).toBe("pull");
+      expect(syncDecision(base, { ...robotCopy, updated: 9 }, sizes)).toBe("pull");
+      expect(syncDecision({ ...base, updated: 9 }, robotCopy, sizes)).toBe("push");
+      expect(syncDecision(base, robotCopy, sizes)).toBe("conflict");
+      expect(syncDecision({ ...base, updated: 3 }, { ...robotCopy, updated: 3 }, sizes)).toBe("conflict");
+      expect(syncDecision(base, { ...base }, {})).toBe("conflict");
+      expect(differingParts(base, robotCopy, sizes)).toEqual(["instruktioner"]);
+      expect(differingParts(base, { ...base, persona: "Lugn", name: "Mike" }, {})).toEqual(["namn", "personlighet", "ansiktsbilder"]);
+    });
+    it("reads only the text, and pulls pictures only when they differ", async () => {
+      const actions: string[] = [];
+      const bytes = Uint8Array.from(atob(pic), (c) => c.charCodeAt(0));
+      const post = async (b: Record<string, unknown>) => {
+        actions.push(b["action"] as string);
+        if (b["action"] === "get") return { ok: true, json: profileJson({ ...base, system: "Robotens", updated: 7 }) };
+        const o = b["offset"] as number, part = bytes.subarray(o, o + 3072);
+        return { ok: true, total: bytes.length, data: btoa(String.fromCharCode(...part)) };
+      };
+      const entry = { id: michael.id, name: "Michael", faces: sizes };
+      const remote = await readRobotProfile(entry, post);
+      expect(remote).toMatchObject({ system: "Robotens", updated: 7 });
+      expect(remote?.faces).toBeUndefined();
+      expect(actions).toEqual(["get"]);
+      const same = await pullProfile({ ...base, id: "local-id" }, remote!, entry, post);
+      expect(same).toMatchObject({ id: "local-id", system: "Robotens", updated: 7, faces: { happy: pic } });
+      expect(actions).toEqual(["get"]);
+      const fetched = await pullProfile(bare, remote!, entry, post);
+      expect(fetched.faces?.happy).toBe(pic);
+      expect(actions.filter((a) => a === "face_get").length).toBe(2);
+      expect(await readRobotProfile(entry, async () => ({ ok: true, json: "[1" }))).toBeNull();
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Download, ImagePlus, Plus, RefreshCw, Send, Trash2, Upload, X } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,7 +12,7 @@ import { IS_PREVIEW, readPreviewStored, readStored, writeStored } from "@/lib/ap
 import { DEFAULT_PROFILES, SHORT_ANSWERS_FLAG, shortAnswersForDefaults, isPromptOnly, migrateLanguagePrompt, normalizeProfiles, profilesMissingFrom, type Profile, type ProfileLook } from "@/lib/personality-profiles";
 import { FACE_KEYS, FACE_LABELS, FACE_MAX_BASE64, sendFaces, type FaceKey, type ProfileFaces } from "@/lib/face-images";
 import { fitJpeg } from "@/lib/jpeg-fit";
-import { downloadProfile, notInBrowser, notOnRobot, robotProfileId, uploadProfile, type RobotProfileList } from "@/lib/robot-profiles";
+import { differingParts, downloadProfile, notInBrowser, notOnRobot, pullProfile, readRobotProfile, robotProfileId, syncDecision, uploadProfile, type RobotProfileEntry, type RobotProfileList } from "@/lib/robot-profiles";
 import type { RobotReactions } from "./ReactionsEditor";
 import { useRobotConnection } from "./RobotConnection";
 
@@ -43,6 +43,9 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
   const [progress, setProgress] = useState("");
   /** v109: the robot's own profiles (SD card or flash); null = not read or older firmware. */
   const [robotList, setRobotList] = useState<RobotProfileList | null>(null);
+  /** Profiles that differ between browser and robot with no way to tell which is newer: the owner picks. */
+  const [conflicts, setConflicts] = useState<{ local: Profile; remote: Profile; entry: RobotProfileEntry; parts: string[] }[]>([]);
+  const synced = useRef(false);
   const post = robot.profilesPost;
   const refreshRobot = () => robot.profiles()
     .then((l) => { const ok = l?.ok && Array.isArray(l.profiles) ? l : null; setRobotList(ok); return ok; })
@@ -69,7 +72,7 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!connection.connected) { setRobotList(null); return; }
+    if (!connection.connected) { setRobotList(null); setConflicts([]); synced.current = false; return; }
     void refreshRobot();
   }, [connection.connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -84,11 +87,68 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
       .finally(() => { setBusy(false); setProgress(""); });
   }, [robotList]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /**
+   * 2026-12-05, once per connection: profiles on both sides are compared (text only, pictures by size); the newer
+   * copy wins either way, so the editors show what the robot runs and a stale browser never overwrites the robot.
+   */
+  useEffect(() => {
+    if (!robotList || synced.current || busy || !robotList.profiles.length) return;
+    synced.current = true;
+    void syncWithRobot(robotList);
+  }, [robotList, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!connection.connected || promptsRead) return;
     robot.prompts().then((p) => { setSys(migrateLanguagePrompt(p.system_prompt ?? "")); setPersona(p.persona_prompt ?? ""); setPromptsRead(true); }).catch(() => {});
   }, [connection.connected, promptsRead]);
 
+  const syncWithRobot = async (list: RobotProfileList) => {
+    setBusy(true);
+    try {
+      let next = profiles;
+      const pushes: Profile[] = [], pulled: Profile[] = [], found: typeof conflicts = [];
+      for (const entry of list.profiles) {
+        const local = next.find((p) => robotProfileId(p.id) === entry.id);
+        if (!local) continue;
+        setProgress(`Jämför ${entry.name} med roboten`);
+        const remote = await readRobotProfile(entry, post);
+        if (!remote) continue;
+        const d = syncDecision(local, remote, entry.faces);
+        if (d === "push") pushes.push(local);
+        else if (d === "conflict") found.push({ local, remote, entry, parts: differingParts(local, remote, entry.faces) });
+        else if (d === "pull") {
+          setProgress(`Hämtar ${entry.name} från roboten`);
+          const p = await pullProfile(local, remote, entry, post);
+          next = next.map((x) => (x.id === local.id ? p : x));
+          pulled.push(p);
+        }
+      }
+      if (pulled.length) {
+        store(next);
+        const shown = pulled.find((p) => p.id === selected);
+        if (shown) choose(shown);
+      }
+      if (pushes.length) await toRobot(pushes, list);
+      setConflicts(found);
+      const names = (ps: Profile[]) => ps.map((p) => p.name).join(", ");
+      if (pulled.length) toast.success(`Nyare på roboten, uppdaterat här: ${names(pulled)}`);
+      if (pushes.length) toast.success(`Nyare här, sparat på roboten: ${names(pushes)}`);
+    } catch (e) { toast.error(`Synken med roboten stoppade: ${(e as Error).message}`); }
+    finally { setBusy(false); setProgress(""); }
+  };
+  /** Settles a conflict: the chosen copy gets a new stamp and is stored on both sides. */
+  const resolve = async (c: (typeof conflicts)[number], keep: "robot" | "browser") => {
+    setBusy(true);
+    try {
+      const chosen = keep === "robot" ? await pullProfile(c.local, c.remote, c.entry, post) : c.local;
+      const p: Profile = { ...chosen, updated: Date.now() };
+      store(normalizeProfiles(stored).map((x) => (x.id === p.id ? p : x)));
+      await toRobot([p]);
+      if (p.id === selected) choose(p);
+      setConflicts((all) => all.filter((x) => x.entry.id !== c.entry.id));
+      toast.success(`${p.name}: ${keep === "robot" ? "robotens" : "webbläsarens"} version gäller nu på båda ställena.`);
+    } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); setProgress(""); }
+  };
   const choose = (p: Profile) => {
     setSelected(p.id); setSys(p.system); setPersona(p.persona); setFaces(p.faces ?? {});
     if (p.reactions) reactions.setTable(p.reactions);
@@ -119,13 +179,13 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
     finally { setBusy(false); setProgress(""); }
   };
   const saveAsNew = () => {
-    const p: Profile = { id: crypto.randomUUID(), name: newName.trim(), ...snapshot() };
+    const p: Profile = { id: crypto.randomUUID(), name: newName.trim(), ...snapshot(), updated: Date.now() };
     store([...profiles, p]); setSelected(p.id); setNewName("");
     void alsoOnRobot(p, `Profilen ${p.name} sparad`);
   };
   const update = () => {
     if (!current) return;
-    const p: Profile = { id: current.id, name: current.name, ...snapshot() };
+    const p: Profile = { id: current.id, name: current.name, ...snapshot(), updated: Date.now() };
     store(profiles.map((x) => (x.id === current.id ? p : x)));
     void alsoOnRobot(p, `Profilen ${current.name} uppdaterad`);
   };
@@ -166,7 +226,7 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
       // v109: a chosen profile is saved (browser + robot) and switched on the robot, like the touch menu does.
       const list = robotList ?? await refreshRobot();
       if (current && list) {
-        const p: Profile = { id: current.id, name: current.name, ...snapshot() };
+        const p: Profile = { id: current.id, name: current.name, ...snapshot(), updated: Date.now() };
         store(profiles.map((x) => (x.id === p.id ? p : x)));
         await toRobot([p], list);
         await post({ action: "apply", id: robotProfileId(p.id) });
@@ -206,6 +266,13 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
             <Download />Hämta {notInBrowser(profiles, robotList).map((r) => r.name).join(", ")} från roboten</Button>}
         </div>
       </div>}
+      {conflicts.map((c) => <div key={c.entry.id} className="space-y-2 rounded-md border border-amber-500 p-3 text-sm">
+        <div><b>{c.local.name}</b> skiljer sig mellan webbläsaren och roboten ({c.parts.join(", ")}), och det går inte att se vilken som är nyast. Vilken ska gälla?</div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" disabled={busy} onClick={() => void resolve(c, "robot")}><Download />Robotens version</Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void resolve(c, "browser")}><Upload />Webbläsarens version</Button>
+        </div>
+      </div>)}
       {fromPreview.length > 0 && <div className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
         <span>Profiler som bara finns i preview-versionen: {fromPreview.map((p) => p.name).join(", ")}.</span>
         <Button size="sm" variant="outline" onClick={() => { store([...profiles, ...fromPreview]); toast.success(`${fromPreview.length} profil(er) hämtade från preview`); }}>

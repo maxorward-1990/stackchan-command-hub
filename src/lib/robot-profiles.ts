@@ -72,12 +72,18 @@ export async function uploadProfile(p: Profile, post: ProfilesPost, onRobot?: Ro
   return { pictures: uploads.length, removed: removals.length };
 }
 
-/** Reads one profile (with its pictures) from the robot into the browser's format; null if it is unusable. */
-export async function downloadProfile(entry: RobotProfileEntry, post: ProfilesPost): Promise<Profile | null> {
+/** Reads one profile's text (no pictures) from the robot into the browser's format; null if it is unusable. */
+export async function readRobotProfile(entry: RobotProfileEntry, post: ProfilesPost): Promise<Profile | null> {
   const got = await post({ action: "get", id: entry.id });
   if (got.ok === false || typeof got.json !== "string") return null;
   let raw: unknown;
   try { raw = JSON.parse(got.json); } catch { return null; }
+  if (!raw || typeof raw !== "object") return null;
+  const [p] = normalizeProfiles([{ ...(raw as object), id: entry.id, faces: undefined }]);
+  return p ?? null;
+}
+/** Reads one profile's pictures from the robot (only those its list entry names). */
+async function readRobotFaces(entry: RobotProfileEntry, post: ProfilesPost): Promise<ProfileFaces> {
   const faces: ProfileFaces = {};
   for (const k of FACE_KEYS) {
     if (entry.faces?.[k] === undefined) continue;
@@ -89,8 +95,50 @@ export async function downloadProfile(entry: RobotProfileEntry, post: ProfilesPo
     }
     if (b64 && offset === total) faces[k] = toBase64(fromBase64(b64));  // one clean base64 string
   }
-  const [p] = normalizeProfiles([{ ...(raw as object), id: entry.id, faces }]);
-  return p ?? null;
+  return faces;
+}
+/** Reads one profile (with its pictures) from the robot into the browser's format; null if it is unusable. */
+export async function downloadProfile(entry: RobotProfileEntry, post: ProfilesPost): Promise<Profile | null> {
+  const p = await readRobotProfile(entry, post);
+  if (!p) return null;
+  const faces = await readRobotFaces(entry, post);
+  return Object.keys(faces).length ? { ...p, faces } : p;
+}
+
+/*
+ * Two-way sync (owner 2026-12-05): before, only profiles missing in the browser were fetched, so a browser's old copy
+ * was shown in the editors and "Använd"/"Uppdatera" silently wrote it back over a newer robot copy. Now the newer
+ * copy (by `updated`) wins on either side; when neither side can tell (no or equal stamps) the owner chooses.
+ */
+/** Same text, reactions and look (pictures and stamp not compared). */
+const unstamped = ({ updated: _u, ...p }: Profile): Profile => p;
+export const sameProfileText = (a: Profile, b: Profile) => profileJson(unstamped(a)) === profileJson(unstamped(b));
+/** True when the browser's pictures are the ones the robot lists (same emotions, same sizes). */
+export const facesMatch = (faces: ProfileFaces | undefined, onRobot: RobotProfileEntry["faces"]) =>
+  FACE_KEYS.every((k) => (faces?.[k] ? decodedLength(faces[k] as string) : undefined) === onRobot?.[k]);
+export type SyncDecision = "same" | "pull" | "push" | "conflict";
+export function syncDecision(local: Profile, onRobot: Profile, robotFaces?: RobotProfileEntry["faces"]): SyncDecision {
+  if (sameProfileText(local, onRobot) && facesMatch(local.faces, robotFaces)) return "same";
+  const l = local.updated ?? 0, r = onRobot.updated ?? 0;
+  return l > r ? "push" : r > l ? "pull" : "conflict";
+}
+/** Swedish names of the parts that differ, for the conflict question. */
+export function differingParts(a: Profile, b: Profile, robotFaces?: RobotProfileEntry["faces"]): string[] {
+  const j = (x: unknown) => JSON.stringify(x ?? null);
+  const out: string[] = [];
+  if (a.name.trim() !== b.name.trim()) out.push("namn");
+  if (a.system !== b.system) out.push("instruktioner");
+  if (a.persona !== b.persona) out.push("personlighet");
+  if (j(a.reactions) !== j(b.reactions)) out.push("reaktioner");
+  if (j(a.look) !== j(b.look)) out.push("utseende");
+  if (!facesMatch(a.faces, robotFaces)) out.push("ansiktsbilder");
+  return out;
+}
+/** The robot's copy in the browser: its text, the browser's id, and its pictures (fetched only when they differ). */
+export async function pullProfile(local: Profile, onRobot: Profile, entry: RobotProfileEntry, post: ProfilesPost): Promise<Profile> {
+  const faces = facesMatch(local.faces, entry.faces) ? local.faces : await readRobotFaces(entry, post);
+  const { faces: _f, ...text } = onRobot;
+  return { ...text, id: local.id, ...(faces && Object.keys(faces).length ? { faces } : {}) };
 }
 
 /** Browser profiles the robot does not hold yet (by id), in the browser's order. */
