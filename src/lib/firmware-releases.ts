@@ -22,6 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
+  { id: "v111", experimental: true, version: "custom-v111", file: "/firmware/v111-app.bin", md5: "13f315634a34c4f31f7a8eb9e9af1a82", size: 3296704, kind: "app", date: "2026-12-05",
+    parts: [
+      { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
+      { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
+    ],
+    notes: ["Bluetooth kraschar inte längre när det slås på", "påslag startar om roboten (ca 10 s) så att Bluetooth får sitt minne", "avstängning utan krasch", "NFC-läsning visar BT-PIN om Bluetooth redan är på", "Byggd av GitHub från commit dd607a9", "v109 är fortfarande rekommenderad tills v111 testats på roboten"] },
   { id: "v110", experimental: true, version: "custom-v110", file: "/firmware/v110-app.bin", md5: "7b9d61d264048a3e2a316b7d0040af18", size: 3298112, kind: "app", date: "2026-12-05",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
