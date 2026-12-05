@@ -3,6 +3,7 @@
 // edited from Command Hub's Personality page and applied immediately, without reflashing.
 #include <cstdint>
 #include "WakeWordPolicy.h"
+#include "MicroWakePolicy.h"
 #include "ConversationStartPolicy.h"
 #include <cstring>
 #include <cstddef>
@@ -32,6 +33,8 @@ struct Settings {
   bool cheeks = true;
   bool wakeWord = false;         // v50: local "Hi Stack Chan" wake word while idle
   uint16_t wakeThresholdMilli = WakeWordPolicy::kDefaultThresholdMilli;
+  char wakeModel[MicroWakePolicy::kNameMax + 1] = {};  // v112: "" = WakeNet "Hi Stack Chan", else /wake/<name>.tflite
+  uint16_t wakeCutoffMilli = 0;  // v112: microWakeWord cutoff override, 0 = the model manifest
   bool wakeNearMissLog = false;  // v97: diagnostic shadow WakeNet at 0.40 (extra CPU/PSRAM while on)
   bool searchParallelConnect = true;  // v97: reconnect Live while the web search runs
   bool sdLog = true;                  // v100: key events to the SD ring log (/api/log) when a card is present

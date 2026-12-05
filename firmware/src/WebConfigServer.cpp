@@ -24,6 +24,7 @@
 #include "RobotApps.h"
 #include "FaceImages.h"
 #include "Profiles.h"
+#include "MicroWakeApi.h"
 #include <esp_system.h>
 #include <M5Unified.h>
 #include <M5StackChan.h>
@@ -396,6 +397,18 @@ void WebConfigServer::registerRoutes() {
     const String body = readBody();
     if (body.length() > 6000 || deserializeJson(in, body)) { out["ok"] = false; out["error"] = "invalid_profiles_request"; sendJson(400, out); return; }
     sendJson(Profiles::handle(in.as<JsonVariantConst>(), out), out);
+  });
+  // v112 (task 28): owner-trained microWakeWord models in LittleFS /wake (see MicroWakeApi.h).
+  on("/api/wake", HTTP_GET, [this]() {
+    if (!requireAuth()) return;
+    JsonDocument out; MicroWake::list(out); sendJson(200, out);
+  });
+  on("/api/wake", HTTP_POST, [this]() {
+    if (!requireAuth()) return;
+    JsonDocument in, out;
+    const String body = readBody();
+    if (body.length() > 6000 || deserializeJson(in, body)) { out["ok"] = false; out["error"] = "invalid_wake_request"; sendJson(400, out); return; }
+    sendJson(MicroWake::handle(in.as<JsonVariantConst>(), out), out);
   });
   // v100 (task 13): SD key-event ring log; GET = last 60 lines, POST {"lines":N} or {"clear":true}.
   on("/api/log", HTTP_GET, [this]() {
@@ -834,6 +847,8 @@ void WebConfigServer::handleStatus() {
   doc["reset_reason_name"] = ResetReasonPolicy::name(static_cast<int>(esp_reset_reason()));  // v90
   doc["wake_word_available"] = WakeWord::available();
   doc["wake_word_listening"] = WakeWord::listening();
+  doc["wake_engine"] = Personality::get().wakeModel[0] ? "micro" : "wakenet";  // v112
+  doc["wake_model"] = static_cast<const char*>(Personality::get().wakeModel);
   doc["wake_method"] = WakeWord::available() ? "wake_word_touch_or_web" : "touch_or_web_button";
   doc["diagnostic_mode_ms"] = DiagnosticMode::remainingMs();
   JsonDocument searchDiagnostics;

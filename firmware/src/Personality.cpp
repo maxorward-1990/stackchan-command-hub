@@ -43,6 +43,15 @@ String apply(JsonVariantConst in, Settings& s) {
     if (!in["wake_threshold_milli"].is<long>() || !WakeWordPolicy::validThresholdMilli(in["wake_threshold_milli"].as<long>())) return "invalid_wake_threshold";
     s.wakeThresholdMilli = in["wake_threshold_milli"].as<long>();
   }
+  if (!in["wake_model"].isNull()) {  // v112 (task 28)
+    const char* m = in["wake_model"].is<const char*>() ? in["wake_model"].as<const char*>() : nullptr;
+    if (!m || (m[0] && !MicroWakePolicy::validName(m))) return "invalid_wake_model";
+    std::snprintf(s.wakeModel, sizeof s.wakeModel, "%s", m);
+  }
+  if (!in["wake_cutoff_milli"].isNull()) {
+    if (!in["wake_cutoff_milli"].is<long>() || !MicroWakePolicy::validCutoffMilli(in["wake_cutoff_milli"].as<long>())) return "invalid_wake_cutoff";
+    s.wakeCutoffMilli = in["wake_cutoff_milli"].as<long>();
+  }
   if (!in["start_backlog_speed"].isNull()) {
     if (!in["start_backlog_speed"].is<long>() || !ConversationStartPolicy::validBacklogSpeed(in["start_backlog_speed"].as<long>())) return "invalid_backlog_speed";
     s.startBacklogSpeed = in["start_backlog_speed"].as<long>();
@@ -93,6 +102,8 @@ void toJson(JsonObject o) {
   o["wake_word"] = g.wakeWord;
   o["wake_threshold_milli"] = g.wakeThresholdMilli;
   o["wake_near_miss_log"] = g.wakeNearMissLog;
+  o["wake_model"] = static_cast<const char*>(g.wakeModel);
+  o["wake_cutoff_milli"] = g.wakeCutoffMilli;
   o["start_backlog_speed"] = g.startBacklogSpeed;
   o["search_parallel_connect"] = g.searchParallelConnect;
   o["sd_log"] = g.sdLog;

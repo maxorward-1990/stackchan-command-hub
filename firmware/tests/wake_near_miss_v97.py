@@ -87,6 +87,6 @@ with tempfile.TemporaryDirectory(prefix="stackchan-nearmiss-test-") as directory
         (d / name).write_text('#pragma once\n#include "Arduino.h"\n')
     (d / "test.cpp").write_text(TEST)
     subprocess.run(["g++", "-std=c++17", "-I", str(d), "-I", str(ROOT / "src"),
-                    str(d / "test.cpp"), str(ROOT / "src/WakeWord.cpp"), "-o", str(d / "test")], check=True)
+                    str(d / "test.cpp"), str(ROOT / "src/WakeWord.cpp"), str(ROOT / "tests/stubs/MicroWakeStub.cpp"), "-o", str(d / "test")], check=True)
     subprocess.run([str(d / "test")], check=True)
 print("WakeWord near-miss shadow: off by default, log-only near-misses, rate limit, failure and release passed")

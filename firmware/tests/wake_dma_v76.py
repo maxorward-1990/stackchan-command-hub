@@ -69,6 +69,6 @@ with tempfile.TemporaryDirectory(prefix="wake-dma-v76-") as temp:
     for name in ("M5Unified.h", "esp_heap_caps.h", "model_path.h", "esp_wn_iface.h", "esp_wn_models.h", "ArduinoJson.h", "FS.h"):
         (d / name).write_text('#pragma once\n#include "Arduino.h"\n')
     (d / "test.cpp").write_text(test)
-    subprocess.run(["g++", "-std=c++17", "-I", str(d), "-I", str(STAGED / "src"), str(d / "test.cpp"), str(STAGED / "src/WakeWord.cpp"), "-o", str(d / "test")], check=True)
+    subprocess.run(["g++", "-std=c++17", "-I", str(d), "-I", str(STAGED / "src"), str(d / "test.cpp"), str(STAGED / "src/WakeWord.cpp"), str(ROOT / "tests/stubs/MicroWakeStub.cpp"), "-o", str(d / "test")], check=True)
     subprocess.run([str(d / "test")], check=True)
 print("v76: cold-start DMA boundary, no active-listener oscillation, 0.450 reload and network-worker gates passed")

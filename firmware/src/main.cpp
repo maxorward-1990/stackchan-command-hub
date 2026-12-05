@@ -39,6 +39,7 @@ static constexpr const char* kNfcUrl = "https://maxorward-1990.github.io/stackch
 #include "RobotApps.h"
 #include "FaceImages.h"
 #include "Profiles.h"
+#include "MicroWake.h"
 static void serialHelp();
 static void setupMenuAndBluetooth();
 static String routeApi(bool post, const String& path, const String& body);
@@ -359,6 +360,7 @@ void setup() {
     SmartHome::attachStorage(storage);
     RobotApps::begin(storage, sd_ok);  // v85: owner's apps in /rapps
     Personality::begin(storage);
+    MicroWake::begin(storage);   // v112 (task 28): owner-trained wake word models (/wake)
     FaceImages::begin(storage);  // v103: owner face image per emotion (/faces)
     Reactions::begin(storage);  // v92: owner's conversation reactions (empty = neutral)
     // v109: personality profiles on the SD card when one is present at boot, else in LittleFS.

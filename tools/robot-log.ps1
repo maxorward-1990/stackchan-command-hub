@@ -29,7 +29,8 @@ param(
   [string]$CommandFile = '',
   [string]$File = '',
   [string]$Extra = '',
-  [switch]$Filtered
+  [switch]$Filtered,
+  [switch]$Sequential  # send: wait for each API answer before the next command (large chunk uploads)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -120,13 +121,24 @@ function Write-Log([string]$text) { $writer.WriteLine(("{0} {1}" -f (Get-Date -F
 # Send commands; remember which answer ids to wait for.
 $pending = @{}
 $n = 0
+$id = $null
 foreach ($c in $Command) {
   $c = $c.Trim()
   if ($c -match '^(GET|POST|PUT|DELETE)\s+/api/') { $n++; $id = "c$n"; $pending[$id] = $true; $c = "api #$id $c" }
   $sp.Write("$c`n")
   Write-Log ">> $c"
   Write-Output ">> $c"
-  Start-Sleep -Milliseconds 50
+  if ($Sequential -and $id -and $pending.ContainsKey($id)) {
+    # The robot's USB receive buffer cannot hold several 4 KB lines while it writes flash: wait for this answer.
+    $until = (Get-Date).AddSeconds(15)
+    while ($pending.ContainsKey($id) -and (Get-Date) -lt $until) {
+      $line = $sp.ReadLine()
+      if ($null -eq $line) { continue }
+      Write-Log $line
+      if ($line -match '^API #(\w+) ') { Write-Output $line; $pending.Remove($Matches[1]) }
+    }
+  } else { Start-Sleep -Milliseconds 50 }
+  $id = $null
 }
 
 $untilText = if ($Seconds -gt 0) { "max $Seconds s" } else { 'until Ctrl+C' }

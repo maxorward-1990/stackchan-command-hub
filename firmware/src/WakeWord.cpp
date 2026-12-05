@@ -1,6 +1,9 @@
 #include "WakeWord.h"
 #include "WakeWordPolicy.h"
 #include "Personality.h"
+#include "MicroWake.h"
+#include <cstdio>
+#include <cstring>
 #include <cmath>
 #include <Arduino.h>
 #include <M5Unified.h>
@@ -44,6 +47,26 @@ uint32_t gapToReport = 0;
 
 bool micOwned = false;  // v107: this module started the mic
 
+// v112 (task 28): owner-trained microWakeWord engine instead of WakeNet when personality "wake_model" is set.
+bool micro = false;                 // the loaded engine is MicroWake
+char appliedModel[32] = "";
+uint32_t appliedRevision = 0;
+uint16_t appliedCutoff = 0;
+bool microSelected() { return Personality::get().wakeModel[0] != 0; }
+const char* currentWord() { return micro ? MicroWake::word() : (wnData ? wn->get_word_name(wnData, 1) : "Hi Stack Chan"); }
+bool microSettingsChanged() {
+  const auto& p = Personality::get();
+  return std::strcmp(appliedModel, p.wakeModel) || appliedRevision != MicroWake::revision() || appliedCutoff != p.wakeCutoffMilli;
+}
+bool allocBufs() {
+  for (auto& buf : bufs) {
+    buf = static_cast<int16_t*>(heap_caps_malloc(chunk * WakeWordPolicy::kCaptureChunks * sizeof(int16_t),
+                                                 MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!buf) return false;
+  }
+  return true;
+}
+
 void release() {
   if (running) {
     summary.listenedMs = millis() - startedMs; summary.captures = captures; summary.maxGapMs = maxGapMs;
@@ -70,6 +93,8 @@ void unload() {
   micOwned = false;
   if (shadow) { wn->destroy(shadow); shadow = nullptr; }
   if (wnData) { wn->destroy(wnData); wnData = nullptr; }
+  MicroWake::destroy();
+  micro = false;
   for (auto& buf : bufs) { if (buf) heap_caps_free(buf); buf = nullptr; }
   chunk = 0;
 }
@@ -81,6 +106,27 @@ bool load() {
     Serial.println("[WAKE] start blocked: no free PSRAM (retry after 30s)");
     return false;
   }
+  if (microSelected()) {
+    const auto& p = Personality::get();
+    if (MicroWake::create(p.wakeModel, p.wakeCutoffMilli)) {
+      micro = true;
+      std::snprintf(appliedModel, sizeof appliedModel, "%s", p.wakeModel);
+      appliedRevision = MicroWake::revision(); appliedCutoff = p.wakeCutoffMilli;
+      chunk = 512;  // 32 ms, same capture timing as WakeNet
+      if (allocBufs()) {
+        Serial.printf("[WAKE] ready engine=micro model=%s word=%s chunk=%d cutoff=%.3f\n", appliedModel, MicroWake::word(),
+                      chunk, MicroWake::cutoff() / 255.0f);
+        memoryLog("loaded");
+        return true;
+      }
+    }
+    unload();
+    failMs = millis() | 1;
+    Serial.println("[WAKE] micro model/buffer allocation failed (retry after 30s)");
+    memoryLog("create_failed");
+    return false;
+  }
+  if (!wn) { failMs = millis() | 1; return false; }
   wnData = wn->create(modelName, DET_MODE_95);
   if (wnData) {
     appliedThresholdMilli = Personality::get().wakeThresholdMilli;
@@ -160,7 +206,10 @@ void begin() {
   memoryLog("discovered");
 }
 
-bool available() { return wn != nullptr && modelName != nullptr; }
+bool available() {
+  if (microSelected()) return MicroWake::ready(Personality::get().wakeModel);
+  return wn != nullptr && modelName != nullptr;
+}
 
 bool listening() { return running; }
 bool takeSummary(Summary& out) { if (!summaryReady) return false; out = summary; summaryReady = false; return true; }
@@ -169,17 +218,18 @@ uint32_t problemCount() { return problems; }
 const char* lastProblem() { return problem; }
 uint32_t lastFailureMs() { return failMs; }
 void stop() {
-  const bool hadModel = wnData != nullptr;
+  const bool hadModel = wnData != nullptr || micro;
   if (running) release();
   unload();
   if (hadModel) { Serial.println("[WAKE] paused; model released"); memoryLog("released"); }
 }
 
 bool loop(bool mayListen) {
-  if (!available()) return false;
+  if (!available()) { if (running || wnData || micro) stop(); return false; }
   if (!mayListen) { stop(); return false; }
-  if (wnData && (appliedThresholdMilli != Personality::get().wakeThresholdMilli ||
+  if (wnData && (microSelected() || appliedThresholdMilli != Personality::get().wakeThresholdMilli ||
                  appliedNearMiss != Personality::get().wakeNearMissLog)) stop();
+  if (micro && (!microSelected() || microSettingsChanged())) stop();
   if (!running) {
     if (M5.Speaker.isPlaying()) return false;
     if (M5.Speaker.isRunning()) M5.Speaker.end();
@@ -187,12 +237,12 @@ bool loop(bool mayListen) {
     // after a search or image the model left too little contiguous RAM and the mic failed to start.
     if (!micOwned && !M5.Mic.begin()) { stop(); failMs = millis() | 1; noteProblem("mic_start_failed"); Serial.println("[WAKE] mic start failed"); return false; }
     micOwned = true;
-    if (!wnData && !load()) return false;
+    if (!wnData && !micro && !load()) return false;
     // Do not call WakeNet clean(): this bundled histackchan model crashes in
     // its reset implementation (v50 LoadProhibited). The model
     // instance is recreated after pauses; completed captures below are always fresh.
     running = true; startedMs = millis(); lastCaptureMs = startedMs;
-    Serial.println("[WAKE] listening for \"Hi Stack Chan\"");
+    Serial.printf("[WAKE] listening for \"%s\"\n", currentWord());
   }
   {
     const uint32_t nowLoop = millis();
@@ -215,6 +265,28 @@ bool loop(bool mayListen) {
     int16_t* pcm = capture + part * chunk;
     ++captures;
     uint32_t t0 = micros();
+    if (micro) {  // v112: microWakeWord
+      const MicroWake::Result m = MicroWake::feed(pcm, chunk);
+      const uint32_t us = micros() - t0;
+      if (m.detected) {
+        int peak = 0;
+        for (int i = 0; i < chunk; ++i) { int v = abs(pcm[i]); if (v > peak) peak = v; }
+        detectedNow = true;
+        release();
+        Serial.printf("[WAKE] detected word=%s engine=micro avg=%.3f max=%.3f cutoff=%.3f detect_us=%lu peak=%d listened_ms=%lu\n",
+                      MicroWake::word(), m.avg / 255.0f, m.max / 255.0f, MicroWake::cutoff() / 255.0f,
+                      static_cast<unsigned long>(us), peak, static_cast<unsigned long>(millis() - startedMs));
+        stop();
+        return true;
+      }
+      if (m.nearMiss && Personality::get().wakeNearMissLog && WakeWordPolicy::nearMissLogDue(millis(), lastNearMissMs)) {
+        lastNearMissMs = millis() | 1;
+        Serial.printf("[WAKE] near-miss engine=micro avg=%.3f max=%.3f cutoff=%.3f count=%lu listened_ms=%lu\n",
+                      m.avg / 255.0f, m.max / 255.0f, MicroWake::cutoff() / 255.0f,
+                      static_cast<unsigned long>(++nearMisses), static_cast<unsigned long>(millis() - startedMs));
+      }
+      continue;
+    }
     wakenet_state_t r = wn->detect(wnData, pcm);
     uint32_t detectUs = micros() - t0;
     if (r == WAKENET_DETECTED) {
