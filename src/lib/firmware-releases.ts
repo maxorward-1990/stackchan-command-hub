@@ -22,6 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
+  { id: "v112", experimental: true, version: "custom-v112", file: "/firmware/v112-app.bin", md5: "09cff7ded2bf0991a436b036a0d21638", size: 3520304, kind: "app", date: "2026-12-05",
+    parts: [
+      { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
+      { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
+    ],
+    notes: ["Eget väckningsord (förhandsversion): ladda upp en microWakeWord-modell och välj den med wake_model", "Hi Stack Chan är kvar som standard", "mindre internminne medan roboten lyssnar", "Byggd av GitHub från commit e64ae23", "v109 är fortfarande rekommenderad tills v112 testats på roboten"] },
   { id: "v111", experimental: true, version: "custom-v111", file: "/firmware/v111-app.bin", md5: "13f315634a34c4f31f7a8eb9e9af1a82", size: 3296704, kind: "app", date: "2026-12-05",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
