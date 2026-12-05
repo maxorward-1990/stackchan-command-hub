@@ -1,2 +1,2 @@
 #pragma once
-inline constexpr const char* kFirmwareVersion = "custom-v109";
+inline constexpr const char* kFirmwareVersion = "custom-v110";

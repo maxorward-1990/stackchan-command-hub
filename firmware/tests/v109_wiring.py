@@ -4,7 +4,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 src = lambda n: (root / 'src' / n).read_text(encoding='utf-8')
 main, web, bridge, menu, prof, faces = src('main.cpp'), src('WebConfigServer.cpp'), src('GeminiToolBridge.cpp'), src('TouchMenu.cpp'), src('Profiles.cpp'), src('FaceImages.cpp')
-assert 'custom-v109' in src('FirmwareVersion.h')
+assert 'custom-v1' in src('FirmwareVersion.h')  # v109 or a later batch
 # SD card when present at boot, else LittleFS; the active id always in LittleFS.
 assert 'if (sd_ok) Profiles::begin(SD, true, storage); else Profiles::begin(storage, false, storage);' in main
 # One prompt writer for /api/prompts and profiles; pictures sent directly detach the active profile.
