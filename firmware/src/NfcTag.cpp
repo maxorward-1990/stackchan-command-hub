@@ -4,10 +4,13 @@
 #include <M5Unified.h>
 #include <M5UnitUnified.h>
 #include <M5UnitUnifiedNFC.h>
+#include <atomic>
+#include <freertos/idf_additions.h>
 
-// The chip's external field detector latches "field on" even with the oscillator off; the main loop reads
-// the flags once per pass (fieldWaiting) and on a field calls serveWindow(), which blocks the loop and
-// polls nothing but the tag (see NfcTagPolicy::kWindowMs for why).
+// The chip's external field detector latches "field on" even with the oscillator off. A worker task polls it
+// every few ms and, from a field on, serves nothing but the tag without sleeping (NfcTagPolicy::Pacer).
+// Only the worker touches the tag/library state; register reads/writes of the USB console are single
+// I2C transactions (M5.In_I2C locks per transaction).
 
 namespace {
 using m5::nfc::EmulationLayerA;
@@ -40,8 +43,6 @@ class DiagNFC : public m5::unit::UnitST25R3916 {
   bool fieldIrq() const { return _stored_irq & m5::unit::st25r3916::regval::I_eon32; }
 };
 DiagNFC unit{};
-bool dumped = false;
-bool radioOff = false;  // experiment: Wi-Fi stopped while the window is open
 void dumpRegisters() {
   for (int b = 0; b < 2; ++b) {
     String o = b ? "[NFC] dumpB" : "[NFC] dumpA";
@@ -53,6 +54,97 @@ ReadOnlyTag* tag = nullptr;
 m5::nfc::a::PICC picc{};
 uint8_t mem[NfcTagPolicy::kMemBytes];
 bool running = false;
+
+// Worker -> main loop. Small fixed records; the main loop formats and logs them.
+struct Event {
+  enum Kind : uint8_t { Session, Tight } kind;
+  bool active;
+  uint32_t ms;                    // session length / tight period length
+  uint16_t reads, fast, version, writes, other;
+  uint8_t lastOther;
+  char pta[16];
+  uint32_t loops, maxGapUs, slowLoops, sessions;  // Tight only
+  uint32_t gapUs, busUs;  // Session: longest pause between passes / longest pass (I2C time incl. bus waits)
+};
+QueueHandle_t events = nullptr;
+std::atomic<bool> pauseLoop{true}, holdCam{false}, parked{true};
+std::atomic<uint32_t> lastField{0};
+std::atomic<uint8_t> lastState{0};
+uint32_t dropped = 0;
+
+void push(const Event& e) { if (xQueueSend(events, &e, 0) != pdTRUE) ++dropped; }
+
+void worker(void*) {
+  NfcTagPolicy::Pacer pacer;
+  bool inSession = false, sessionActive = false;
+  uint32_t sessionStart = 0, loops = 0, maxGapUs = 0, slowLoops = 0, sessions = 0, prevUs = micros();
+  uint32_t sessGapUs = 0, sessBusUs = 0, maxBusUs = 0;
+  char pta[16] = "";
+  uint8_t ptaLen = 0, ptaLast = 0xFF;
+  St last = St::Off;
+  for (;;) {
+    if (pauseLoop.load() || holdCam.load()) {
+      parked.store(true);
+      inSession = false;
+      vTaskDelay(pdMS_TO_TICKS(20));
+      prevUs = micros();
+      continue;
+    }
+    parked.store(false);
+    const uint32_t nowUs = micros();
+    if (pacer.tight) {  // timing only matters while a phone may be waiting for an answer
+      const uint32_t gapUs = nowUs - prevUs;
+      if (gapUs > maxGapUs) maxGapUs = gapUs;
+      if (gapUs > 2000) ++slowLoops;
+      ++loops;
+    }
+    if (inSession && nowUs - prevUs > sessGapUs) sessGapUs = nowUs - prevUs;
+    units.update();
+    const bool eon = unit.fieldIrq();
+    tag->update();
+    const St st = tag->state();
+    lastState.store(static_cast<uint8_t>(st));
+    const uint32_t now = millis();
+    const bool field = st != St::Off && st != St::None;
+    {  // pass time = I2C transactions incl. waiting for the bus (main loop: head touch, LEDs, power)
+      const uint32_t busUs = micros() - nowUs;
+      if (pacer.tight && busUs > maxBusUs) maxBusUs = busUs;
+      if (inSession && busUs > sessBusUs) sessBusUs = busUs;
+    }
+    if (field || eon) lastField.store(now ? now : 1);
+    if (field && !inSession) { inSession = true; sessionActive = false; sessionStart = now; sessGapUs = sessBusUs = 0; tag->s = {}; ptaLen = 0; ptaLast = 0xFF; pta[0] = 0; }
+    if (inSession) {
+      const uint8_t p = unit.rd(false, 0x21) & 0x0F;
+      if (p != ptaLast && ptaLen + 1 < sizeof pta) { pta[ptaLen++] = "0123456789ABCDEF"[p]; pta[ptaLen] = 0; ptaLast = p; }
+    }
+    if (st == St::Active && last != St::Active) sessionActive = true;
+    last = st;
+    if (!field && inSession) {
+      inSession = false;
+      ++sessions;
+      Event e{};
+      e.kind = Event::Session; e.active = sessionActive; e.ms = now - sessionStart;
+      e.reads = tag->s.reads; e.fast = tag->s.fast; e.version = tag->s.version; e.writes = tag->s.writes;
+      e.other = tag->s.other; e.lastOther = tag->s.lastOther;
+      memcpy(e.pta, pta, sizeof pta);
+      e.gapUs = sessGapUs; e.busUs = sessBusUs;
+      push(e);
+    }
+    bool ended = false;
+    const uint32_t tightSince = pacer.tightSince;
+    const auto act = pacer.next(now, field || eon, ended);
+    if (ended) {
+      Event e{};
+      e.kind = Event::Tight; e.ms = now - tightSince; e.loops = loops; e.maxGapUs = maxGapUs; e.slowLoops = slowLoops; e.busUs = maxBusUs;
+      e.sessions = sessions;
+      push(e);
+      loops = maxGapUs = slowLoops = sessions = maxBusUs = 0;
+    }
+    prevUs = micros();  // gap = time between passes (preemption), pass time measured above
+    if (act == NfcTagPolicy::Pacer::Act::Sleep) vTaskDelay(pdMS_TO_TICKS(NfcTagPolicy::kIdlePollMs));
+    else if (act == NfcTagPolicy::Pacer::Act::Yield) { vTaskDelay(1); prevUs = micros(); }  // not counted as a gap
+  }
+}
 }  // namespace
 
 namespace NfcTag {
@@ -81,79 +173,63 @@ bool begin(const char* url) {
     return false;
   }
   // Strongest passive-target load modulation (ptm 0, pt High-Z): with the default 0x5F a phone lying on the
-  // head (detuning the antenna) almost never decoded the answer; 0x0F read it (2026-12-04).
+  // head almost never decoded the answer; 0x0F read it (2026-12-04, sweep 2026-12-05).
   unit.wr(false, 0x29, NfcTagPolicy::kPassiveTargetModulation);
+  events = xQueueCreate(16, sizeof(Event));
+  TaskHandle_t task = nullptr;
+  // Core 0, priority 20: above lwIP (18), below Wi-Fi (23); a first try at 2 had 8-13 ms pauses. Never competes with the main loop (WakeNet, audio). Stack in PSRAM: internal
+  // RAM stays for TLS/AES.
+  if (!events || xTaskCreatePinnedToCoreWithCaps(worker, "nfc-tag", 4096, nullptr, 20, &task, 0,
+                                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+    RingLog::note("[NFC] worker allocation failed\n");
+    return false;
+  }
   running = true;
-  RingLog::note("[NFC] emulating NTAG213 uid=%s url_len=%u begin_ms=%lu internal_used=%d (served after a head touch)\n",
+  RingLog::note("[NFC] emulating NTAG213 uid=%s url_len=%u begin_ms=%lu internal_used=%d (worker core 0, idle poll %lu ms)\n",
                 tag->emulatePICC().uidAsString().c_str(), (unsigned)strlen(url),
-                (unsigned long)(millis() - t0), (int)(heap0 - heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
+                (unsigned long)(millis() - t0), (int)(heap0 - heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                (unsigned long)NfcTagPolicy::kIdlePollMs);
   return true;
 }
 
 bool present() { return running; }
 
-bool fieldWaiting() {
-  if (!running) return false;
-  units.update();
-  const bool eon = unit.fieldIrq();
-  tag->update();
-  const St st = tag->state();
-  return eon || (st != St::Off && st != St::None);
+void setPaused(bool paused) { pauseLoop.store(paused); }
+
+void holdBus() {
+  if (!running) return;
+  holdCam.store(true);
+  // The worker parks within one pass; a tight pass is a few I2C transactions.
+  for (int i = 0; i < 50 && !parked.load(); ++i) delay(1);
+  if (!parked.load()) RingLog::note("[NFC] worker did not park before the camera took the bus\n");
 }
 
-bool serveWindow() {
+void releaseBus() { holdCam.store(false); }
+
+uint32_t lastFieldMs() { return lastField.load(); }
+
+bool drainEvents() {
   if (!running) return false;
-  NfcTagPolicy::Window w;
-  const uint32_t t0 = millis();
-  w.begin(t0);
-  bool tapped = false, inSession = false, sessionActive = false;
-  uint32_t sessionStart = 0, sessions = 0, loops = 0, maxGapUs = 0, slowLoops = 0;
-  uint32_t prevUs = micros();
-  if (!dumped) { dumped = true; dumpRegisters(); }
-  char pta[24] = "";
-  uint8_t ptaLen = 0, ptaLast = 0xFF;
-  St last = tag->state();
-  for (;;) {
-    const uint32_t nowUs = micros();
-    const uint32_t gapUs = nowUs - prevUs;
-    prevUs = nowUs;
-    if (gapUs > maxGapUs) maxGapUs = gapUs;
-    if (gapUs > 2000) ++slowLoops;
-    ++loops;
-    units.update();
-    tag->update();
-    const St st = tag->state();
-    const uint32_t now = millis();
-    const bool field = st != St::Off && st != St::None;
-    if (field && !inSession) { inSession = true; sessionActive = false; sessionStart = now; tag->s = {}; ptaLen = 0; ptaLast = 0xFF; pta[0] = 0; }
-    if (inSession) {
-      const uint8_t p = unit.rd(false, 0x21) & 0x0F;
-      if (p != ptaLast && ptaLen + 1 < sizeof pta) { pta[ptaLen++] = "0123456789ABCDEF"[p]; pta[ptaLen] = 0; ptaLast = p; }
+  bool read = false;
+  Event e;
+  while (xQueueReceive(events, &e, 0) == pdTRUE) {
+    if (e.kind == Event::Session) {
+      read |= e.active;
+      RingLog::note("[NFC] session ms=%lu gap_us=%lu pass_us=%lu pta=%s active=%d reads=%u fast=%u version=%u writes=%u other=%u last_other=%02X\n",
+                    (unsigned long)e.ms, (unsigned long)e.gapUs, (unsigned long)e.busUs, e.pta[0] ? e.pta : "-", e.active, e.reads, e.fast, e.version, e.writes, e.other,
+                    e.lastOther);
+      if (e.writes) RingLog::note("[NFC] write refused (tag is read-only) count=%u\n", e.writes);
+    } else {
+      RingLog::note("[NFC] tight ended ms=%lu sessions=%lu loops=%lu max_gap_us=%lu max_pass_us=%lu loops_over_2ms=%lu\n",
+                    (unsigned long)e.ms, (unsigned long)e.sessions, (unsigned long)e.loops, (unsigned long)e.maxGapUs, (unsigned long)e.busUs,
+                    (unsigned long)e.slowLoops);
     }
-    if (st == St::Active && last != St::Active) { sessionActive = true; tapped = true; }
-    last = st;
-    if (!field && inSession) {
-      inSession = false;
-      ++sessions;
-      w.sessionEnded(sessionActive, now);
-      const auto& x = tag->s;
-      RingLog::note("[NFC] session ms=%lu pta=%s active=%d reads=%u fast=%u version=%u writes=%u other=%u last_other=%02X\n",
-                    (unsigned long)(now - sessionStart), pta, sessionActive, x.reads, x.fast, x.version, x.writes, x.other,
-                    x.lastOther);
-      if (x.writes) RingLog::note("[NFC] write refused (tag is read-only) count=%u\n", x.writes);
-    }
-    if (!inSession && w.over(now)) break;
-    if (now - w.start > NfcTagPolicy::kWindowMs + 3000) break;  // a reader that never leaves
   }
-  RingLog::note("[NFC] window closed ms=%lu sessions=%lu phone_read=%d loops=%lu max_gap_us=%lu loops_over_2ms=%lu\n",
-                (unsigned long)(millis() - t0), (unsigned long)sessions, tapped, (unsigned long)loops,
-                (unsigned long)maxGapUs, (unsigned long)slowLoops);
-  return tapped;
+  if (dropped) { RingLog::note("[NFC] events dropped=%lu\n", (unsigned long)dropped); dropped = 0; }
+  return read;
 }
 
-bool wifiOffInWindow() { return radioOff; }
-
-// Experiment console over USB: "nfc w 29 0F" / "nfc w b28 10" / "nfc r 29" / "nfc wifi 0|1" / "nfc dump".
+// Experiment console over USB: "nfc w 29 0F" / "nfc w b28 10" / "nfc r 29" / "nfc dump".
 void console(const String& line) {
   if (!running) { Serial.println("[NFC] not running"); return; }
   String rest = line.substring(3); rest.trim();
@@ -172,20 +248,17 @@ void console(const String& line) {
     Serial.printf("[NFC] wrote %s%02X=%02X ok=%d now=%02X\n", b ? "b" : "", addr, v, ok, unit.rd(b, addr));
   } else if (op == "r" && a1.length()) {
     Serial.printf("[NFC] reg %s%02X=%02X\n", b ? "b" : "", addr, unit.rd(b, addr));
-  } else if (op == "wifi") {
-    radioOff = a1 == "0";
-    Serial.printf("[NFC] wifi during window=%s\n", radioOff ? "off" : "on");
   } else if (op == "dump") {
     dumpRegisters();
   } else {
-    Serial.println("[NFC] usage: nfc w|r <reg|bREG> [val] | nfc wifi 0|1 | nfc dump");
+    Serial.println("[NFC] usage: nfc w|r <reg|bREG> [val] | nfc dump");
   }
 }
 
 const char* stateName() {
   if (!running) return "off";
   static const char* n[] = {"none", "off", "idle", "ready", "active", "halt"};
-  const unsigned i = static_cast<unsigned>(tag->state());
+  const unsigned i = lastState.load();
   return i < 6 ? n[i] : "?";
 }
 

@@ -52,18 +52,24 @@ int main() {
   e.tap(0, false); assert(!e.update(10, false, false) && !e.ours);
   BleWindow f;  // second tap while our window is open extends it
   f.tap(0, false); assert(!f.tap(100000, true) && !f.update(100000 + kBleWindowMs - 1, true, false));
-  Window w1;  // no phone: closes after the full window
-  w1.begin(1000); assert(!w1.over(1000) && !w1.over(1000 + kWindowMs - 1) && w1.over(1000 + kWindowMs));
-  Window w2;  // a field that never got read does not end it early
-  w2.begin(0); w2.sessionEnded(false, 100); assert(!w2.over(100 + kDoneGraceMs));
-  w2.sessionEnded(true, 700); assert(!w2.over(700 + kDoneGraceMs - 1) && w2.over(700 + kDoneGraceMs));
-  Window w3;  // millis() wrap
-  w3.begin(0xFFFFFF00u); assert(!w3.over(0x00000100u) && w3.over(0xFFFFFF00u + kWindowMs));
-  Trigger tr;  // ready at boot, cooldowns after a read and after a miss, millis() wrap
-  assert(tr.ready(0));
-  tr.windowEnded(true, 1000); assert(!tr.ready(1000 + kCooldownAfterReadMs - 1) && tr.ready(1000 + kCooldownAfterReadMs));
-  tr.windowEnded(false, 50000); assert(!tr.ready(50000 + kCooldownAfterMissMs - 1) && tr.ready(50000 + kCooldownAfterMissMs));
-  Trigger tw; tw.windowEnded(false, 0xFFFFFF00u); assert(!tw.ready(0xFFFFFF10u) && tw.ready(0xFFFFFF00u + kCooldownAfterMissMs));
+  using A = Pacer::Act;
+  Pacer pc; bool ended = false;
+  assert(pc.next(0, false, ended) == A::Sleep && !ended);           // idle: detector poll interval
+  assert(pc.next(100, true, ended) == A::Spin && !ended);           // field: spin at once
+  assert(pc.next(100 + kYieldEveryMs - 1, false, ended) == A::Spin);
+  assert(pc.next(100 + kYieldEveryMs, false, ended) == A::Yield);   // watchdog tick while spinning
+  assert(pc.next(100 + kYieldEveryMs + 1, false, ended) == A::Spin);
+  assert(pc.next(100 + kTightHoldMs - 1, false, ended) != A::Sleep && !ended);  // phone retries every ~0.6 s
+  assert(pc.next(100 + kTightHoldMs, false, ended) == A::Sleep && ended);
+  assert(pc.next(100 + kTightHoldMs + 1, false, ended) == A::Sleep && !ended);  // reported once
+  Pacer held;  // a phone lying on the tag keeps it tight, still yielding
+  int yields = 0;
+  for (uint32_t t = 0; t < 10000; ++t) { if (held.next(t, true, ended) == A::Yield) ++yields; assert(!ended); }
+  assert(yields >= 10000 / kYieldEveryMs - 1);
+  Pacer pw;  // millis() wrap
+  assert(pw.next(0xFFFFFF00u, true, ended) == A::Spin);
+  assert(pw.next(0xFFFFFF00u + kTightHoldMs - 1, false, ended) != A::Sleep);
+  assert(pw.next(0xFFFFFF00u + kTightHoldMs, false, ended) == A::Sleep && ended);
   FieldGuard g;
   assert(!g.quiet(0));
   g.field(1000); assert(g.quiet(1000) && g.quiet(1000 + kFieldQuietMs - 1) && !g.quiet(1000 + kFieldQuietMs));

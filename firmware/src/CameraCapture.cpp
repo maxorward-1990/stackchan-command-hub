@@ -5,6 +5,7 @@
 #include <esp_camera.h>
 #include <esp_heap_caps.h>
 #include "AudioDiagnostics.h"
+#include "NfcTag.h"
 static bool s_micClockBorrowed = false;  // v79: mic started only to clock the camera
 #include <img_converters.h>
 #include <cstring>
@@ -57,6 +58,7 @@ bool CameraCapture::initHardware_() {
     s_micClockBorrowed = M5.Mic.begin();
   }
   Serial.printf("[CAMERA] clock mic_running=%d borrowed=%d\n", M5.Mic.isRunning(), s_micClockBorrowed);
+  NfcTag::holdBus();  // v110: the NFC worker must be off the bus before the camera driver takes it
   M5.In_I2C.release();
   esp_camera_set_psram_mode(true);  // v78: DMA into the PSRAM frame buffer, no 30 KiB internal block
   Serial.printf("[CAMERA] init psram_dma=%d internal_largest=%u dma_largest=%u psram_free=%u\n", esp_camera_get_psram_mode(),
@@ -69,6 +71,7 @@ bool CameraCapture::initHardware_() {
     last_error_ = String("esp_camera_init_failed:") + String(static_cast<int>(err));
     Serial.printf("Camera: init failed err=%d\n", static_cast<int>(err));
     M5.In_I2C.begin();  // v79: init failure left the internal I2C bus released (LEDs, codec)
+    NfcTag::releaseBus();
     if (s_micClockBorrowed) { M5.Mic.end(); s_micClockBorrowed = false; }
     return false;
   }
@@ -99,6 +102,7 @@ void CameraCapture::deinitHardware_() {
     // logically while the physical camera-assist white LEDs remain latched.
     bool i2cRestored = M5.In_I2C.begin();
     Serial.printf("Camera: hardware deinit; In_I2C restore=%s\n", i2cRestored ? "ok" : "failed");
+    NfcTag::releaseBus();
     if (s_micClockBorrowed) { M5.Mic.end(); s_micClockBorrowed = false; Serial.println("[CAMERA] mic clock returned"); }
   }
 #endif

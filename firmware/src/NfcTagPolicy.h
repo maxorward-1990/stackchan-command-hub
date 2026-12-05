@@ -96,37 +96,35 @@ struct BleWindow {
   }
 };
 
-// Like a phone's NFC controller, the robot sleeps until the chip's external field detector fires: the
-// detector works with the oscillator off and latches "field on" until read, so the main loop only reads
-// the interrupt flags once per pass. A phone that gets no answer retries about every 0.6 s while it stays
-// near, so the first try may be missed: on a field the main loop is blocked and only the tag is served
-// (a phone needs answers within milliseconds; the chip does not finish anticollision alone). Tested
-// 2026-12-04: main-loop polling read 0-1/10, a 1 ms task sharing the I2C bus read 0/10 (still at modulation
-// 0x5F), an exclusive tight loop read 10/10 and 14/14 (0x0F).
-// The window closes kDoneGraceMs after a phone has read the tag and left the field, else after kWindowMs.
-constexpr uint32_t kWindowMs = 5000;
+// v110 worker: a dedicated task serves the tag so the main loop (60-70 ms per pass, mostly WakeNet) never
+// decides whether a phone gets an answer. A phone wants each answer within milliseconds (the chip does not
+// finish anticollision alone) and retries about every 0.6 s for ~45 ms while it stays near. History
+// (2026-12-04/05): main-loop polling read 0-1/10; a 1 ms task (vTaskDelay(1) on every pass, modulation
+// 0x5F) read 0/10; an exclusive tight loop read 10/10 and 14/14 (0x0F); a sweep of 0x29/0x26/0x27 with a
+// phone lying still picked 0x0F with the default antenna tuning.
+// Pacer: idle, the latched field detector is checked every kIdlePollMs (low I2C load: the bus is shared
+// with head touch, LEDs and power); from a field until kTightHoldMs after the last one the task spins
+// without sleeping, yielding one tick every kYieldEveryMs so the idle task (task watchdog) still runs.
 constexpr uint8_t kPassiveTargetModulation = 0x0F;  // ST25R3916 reg 0x29: strongest answer (library default 0x5F)
-constexpr uint32_t kDoneGraceMs = 300;
-struct Window {
-  uint32_t start = 0, doneAt = 0;
-  bool done = false;
-  void begin(uint32_t now) { start = now; done = false; }
-  void sessionEnded(bool phoneRead, uint32_t now) { if (phoneRead) { done = true; doneAt = now; } }
-  bool over(uint32_t now) const { return now - start >= kWindowMs || (done && now - doneAt >= kDoneGraceMs); }
-};
-
-
-// After a window the detector is ignored for a while: a phone left lying on the robot keeps polling, and
-// each poll must not freeze the robot again (Android does not reopen a tag it has just read anyway).
-constexpr uint32_t kCooldownAfterReadMs = 1000;  // was 10 s: the robot was deaf to the next phone (2026-12-04 video)
-constexpr uint32_t kCooldownAfterMissMs = 1000;
-struct Trigger {
-  uint32_t until = 0;
-  bool armed = false;
-  bool ready(uint32_t now) const { return !armed || static_cast<int32_t>(now - until) >= 0; }
-  void windowEnded(bool phoneRead, uint32_t now) {
-    armed = true;
-    until = now + (phoneRead ? kCooldownAfterReadMs : kCooldownAfterMissMs);
+constexpr uint32_t kIdlePollMs = 5;
+constexpr uint32_t kTightHoldMs = 3000;
+constexpr uint32_t kYieldEveryMs = 200;
+struct Pacer {
+  enum class Act : uint8_t { Sleep, Spin, Yield };
+  uint32_t lastField = 0, lastYield = 0, tightSince = 0;
+  bool tight = false;
+  // One worker pass: field = the detector latched or the tag is in a reader's field. ended reports that a
+  // tight period just finished (the worker then reports its timing stats).
+  Act next(uint32_t now, bool field, bool& ended) {
+    ended = false;
+    if (field) {
+      lastField = now;
+      if (!tight) { tight = true; tightSince = now; lastYield = now; }
+    }
+    if (tight && now - lastField >= kTightHoldMs) { tight = false; ended = true; }
+    if (!tight) return Act::Sleep;
+    if (now - lastYield >= kYieldEveryMs) { lastYield = now; return Act::Yield; }
+    return Act::Spin;
   }
 };
 
