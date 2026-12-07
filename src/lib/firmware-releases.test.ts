@@ -12,9 +12,9 @@ describe("flash safety", () => {
   it("never erases flash (keeps Wi-Fi, key and prompts)", () => {
     for (const r of RELEASES) expect(flashPlan(r).eraseAll).toBe(false);
   });
-  it("v109 is the recommendation (profiles on the robot, verified by the owner 2026-12-03; v103 stays the baseline)", () => {
-    expect(LATEST.id).toBe("v109");
-    expect(LATEST.md5).toBe("3413469325d91c44b9eec3a4e8506809");
+  it("v112 is the recommendation (wake word per profile, verified by the owner 2026-12-07; v103 stays the baseline)", () => {
+    expect(LATEST.id).toBe("v112");
+    expect(LATEST.md5).toBe("09cff7ded2bf0991a436b036a0d21638");
     expect(LATEST.experimental).toBeFalsy();
   });
   it("v84 stays offered as the older baseline", () => expect(OFFERED.some((r) => r.id === "v84")).toBe(true));
