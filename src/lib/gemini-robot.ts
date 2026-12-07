@@ -1,5 +1,6 @@
-// Client for our StackChan Gemini firmware (firmware/). Uses USB, then Bluetooth, then the
-// local CORS bridge (tools/robot-proxy.mjs), since the robot sends no CORS headers.
+// Client for our StackChan Gemini firmware (firmware/). Uses USB, then Bluetooth, then the network
+// address: the robot itself over Wi-Fi (v114+ sends CORS for the hub, Chrome asks for Local Network
+// Access) or the local CORS bridge (tools/robot-proxy.mjs) for older firmware.
 export const DEFAULT_PROXY = "http://localhost:8787";
 export const getProxy = (): string => {
   if (typeof window === "undefined") return "";
@@ -13,6 +14,7 @@ import { requestSummary, wifiError, type StereoDiagnostic } from "./robot-networ
 import { robotAppStatusSchema, type robotAppRequest, type RobotAppStatus } from "./robot-app";
 import { focusStatusSchema, type FocusStatus, type focusStartRequest } from "./focus-app";
 import { readStored, writeStored } from "./app-storage";
+import { addressSpace, directIp } from "./robot-address";
 
 const commandListeners = new Set<(line: string) => void>();
 export function onRobotCommand(fn: (line: string) => void) { commandListeners.add(fn); return () => { commandListeners.delete(fn); }; }
@@ -24,6 +26,12 @@ const base = () => {
   const p = getProxy();
   if (!p) throw new Error("Ingen brygga inställd. Starta tools/robot-proxy.mjs.");
   return p.replace(/\/$/, "");
+};
+
+// Chrome Local Network Access: an https page may reach http on the local network once the user allows it.
+const localInit = (url: string, init: RequestInit): RequestInit => {
+  const space = addressSpace(url);
+  return space ? ({ ...init, targetAddressSpace: space } as RequestInit) : init;
 };
 
 async function call<T = Record<string, unknown>>(path: string, body?: unknown, timeoutMs?: number): Promise<T> {
@@ -45,10 +53,12 @@ async function call<T = Record<string, unknown>>(path: string, body?: unknown, t
   const init: RequestInit = { method, signal: AbortSignal.timeout(timeoutMs ?? 8000) };
   if (body !== undefined) { init.headers = { "Content-Type": "application/json" }; init.body = JSON.stringify(body); }
   let r: Response;
-  try { r = await fetch(`${base()}${path}`, init); }
+  const url = base();
+  try { r = await fetch(`${url}${path}`, localInit(url, init)); }
   catch {
-    logger(`✗ ${path}: bryggan svarar inte`);
-    throw new Error("Bryggan svarar inte. Starta den på datorn: node tools/robot-proxy.mjs 192.168.0.188");
+    const ip = directIp(url);
+    logger(`✗ ${path}: ${ip ? "roboten" : "bryggan"} svarar inte`);
+    throw new Error(ip ? `Roboten svarar inte på ${ip}. Samma Wi-Fi som telefonen? Tillåt "lokala nätverk" i Chrome.` : "Bryggan svarar inte. Starta den på datorn: node tools/robot-proxy.mjs 192.168.0.188");
   }
   const text = await r.text();
   let data: unknown = text;
@@ -100,7 +110,7 @@ export const VOICES = ["Puck", "Aoede", "Charon", "Kore", "Fenrir", "Leda", "Oru
 
 export async function bridgeOnline(): Promise<boolean> {
   if (serialConnected() || bluetoothConnected()) return true;
-  try { const r = await fetch(`${base()}/api/status`, { signal: AbortSignal.timeout(3000) }); return r.ok; } catch { return false; }
+  try { const url = base(); const r = await fetch(`${url}/api/status`, localInit(url, { signal: AbortSignal.timeout(3000) })); return r.ok; } catch { return false; }
 }
 
 export interface SearchTestResult {
