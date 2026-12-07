@@ -251,7 +251,7 @@ export function PersonalityProfiles({ reactions, currentLook, previewLook, sendL
 
   return <Card>
     <CardHeader><CardTitle>Profiler</CardTitle>
-      <CardDescription>En profil är en hel karaktär: instruktioner, reaktioner i samtal och utseende (ögon, lampor, sovskärm, ansiktsdetaljer, egna ansiktsbilder, undertext, ljudsignal, nick, handstyrning och tider för vila). Väckningsord, pekmeny, ljusstyrka och starttempo hör till roboten och ändras inte av en profil. Profilerna sparas i webbläsaren och (firmware v109) på roboten, så att du kan byta i pekmenyn (sidan Profiler) eller med rösten: "byt till Michael".</CardDescription></CardHeader>
+      <CardDescription>En profil är en hel karaktär: instruktioner, reaktioner i samtal och utseende (ögon, lampor, sovskärm, ansiktsdetaljer, egna ansiktsbilder, undertext, ljudsignal, nick, handstyrning och tider för vila). Profilen bestämmer också vilket väckningsord som gäller (firmware v112, egen modell eller "Hi Stack Chan"); väckning på/av, pekmeny, ljusstyrka och starttempo hör till roboten och ändras inte av en profil. Profilerna sparas i webbläsaren och (firmware v109) på roboten, så att du kan byta i pekmenyn (sidan Profiler) eller med rösten: "byt till Michael".</CardDescription></CardHeader>
     <CardContent className="space-y-4">
       {robotList && <div className="space-y-2 rounded-md border p-3 text-sm">
         <div>På roboten ({robotList.storage === "sd" ? "SD-kortet" : "internminnet, inget SD-kort"}, {robotList.profiles.length} av {robotList.max}). Tryck för att byta:</div>

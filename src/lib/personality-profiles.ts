@@ -4,14 +4,20 @@ import { normalizeFaces, type ProfileFaces } from "./face-images";
 
 /**
  * Task 17: a personality profile is a whole character – prompts, conversation reactions and the parts of the
- * Personlighet page that belong to the character (owner's choice 2026-11-30). Device settings (wake word,
- * touch menu, brightness, start tempo, logging) are never part of a profile and never changed by one.
+ * Personlighet page that belong to the character (owner's choice 2026-11-30). Device settings (wake word on/off,
+ * WakeNet tuning, touch menu, brightness, start tempo, logging) are never part of a profile and never changed by one.
+ * Task 28 (2026-12-07): the wake phrase itself (firmware v112 `wake_model`, an owner-trained microWakeWord model, and
+ * its `wake_cutoff_milli`) belongs to the character; a profile without one means the built-in "Hi Stack Chan".
  */
 export const PROFILE_LOOK_KEYS = [
   "eye", "led", "sleep_face", "status_text", "listening_waves", "eyebrows", "cheeks",
   "listen_cue", "nod_on_start", "subtitles", "proximity_control", "proximity_threshold",
-  "sleep_after_s", "screen_off_after_s",
+  "sleep_after_s", "screen_off_after_s", "wake_model", "wake_cutoff_milli",
 ] as const satisfies readonly (keyof Personality)[];
+/** What a profile without its own wake phrase means: WakeNet "Hi Stack Chan", cutoff from the model manifest. */
+export const WAKE_LOOK_DEFAULTS = { wake_model: "", wake_cutoff_milli: 0 } as const;
+/** The look as stored/sent: the wake keys always present, so switching profile never keeps the previous phrase. */
+export const withWakeDefaults = (look: ProfileLook): ProfileLook => ({ ...WAKE_LOOK_DEFAULTS, ...look });
 export type ProfileLookKey = (typeof PROFILE_LOOK_KEYS)[number];
 export type ProfileLook = Partial<Pick<Personality, ProfileLookKey>>;
 /** updated: ms since 1970 of the last save in a hub (2026-12-05 sync); missing in profiles saved before that. */
@@ -63,12 +69,16 @@ export function pickLook(p: Partial<Personality>): ProfileLook {
   return out as ProfileLook;
 }
 
-/** Puts a profile's look onto the robot's settings; device settings stay, keys the robot lacks are not added. */
+/**
+ * Puts a profile's look onto the robot's settings; device settings stay, keys the robot lacks are not added.
+ * A look without a wake phrase sets the built-in one (the robot does the same with profiles stored from now on).
+ */
 export function applyLook<T extends Partial<Personality>>(base: T, look: ProfileLook | undefined, robot: Partial<Personality> = base): T {
   if (!look) return base;
+  const full = withWakeDefaults(look);
   const out: Record<string, unknown> = { ...base };
   for (const k of PROFILE_LOOK_KEYS) {
-    const v = look[k];
+    const v = full[k];
     if (v === undefined || robot[k] === undefined) continue;
     out[k] = typeof v === "object" ? { ...(base[k] as object), ...v } : v;
   }

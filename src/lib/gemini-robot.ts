@@ -132,6 +132,8 @@ export interface Personality {
   proximity_threshold_min?: number;
   wake_min_peak?: number; wake_threshold_milli?: number;
   start_backlog_speed?: number; search_parallel_connect?: boolean; wake_near_miss_log?: boolean; sd_log?: boolean;
+  /** v112: owner-trained microWakeWord model in /wake ("" = WakeNet "Hi Stack Chan"); cutoff 0 = the manifest's. */
+  wake_model?: string; wake_cutoff_milli?: number;
   led: Record<PersonalityState, LedSetting>; eye: Record<PersonalityState, string>;
 }
 export interface TodoItem { id: number; text: string; done: boolean }
@@ -211,6 +213,9 @@ export const robot = {
   /** v109+: personality profiles stored on the robot (404 on older firmware). */
   profiles: () => call<import("./robot-profiles").RobotProfileList>("/api/profiles"),
   profilesPost: (body: Record<string, unknown>) => call<Record<string, unknown>>("/api/profiles", body),
+  /** v112+: owner-trained wake word models in the robot's /wake folder (404 on older firmware). */
+  wakeModels: () => call<import("./wake-models").WakeModelList>("/api/wake"),
+  wakePost: (body: Record<string, unknown>) => call<Record<string, unknown>>("/api/wake", body),
   showImage: (jpeg_base64: string) => call<{ ok: boolean }>("/api/display", { jpeg_base64 }),
   gesture: (gesture: string) => call("/api/servo/gesture", { gesture }),
   emotion: (emotion: string) => call("/api/emotion", { emotion }),

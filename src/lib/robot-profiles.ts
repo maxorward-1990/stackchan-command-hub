@@ -1,6 +1,6 @@
 import { chunks } from "./robot-app-transfer";
 import { FACE_KEYS, type FaceKey, type ProfileFaces } from "./face-images";
-import { normalizeProfiles, type Profile } from "./personality-profiles";
+import { normalizeProfiles, withWakeDefaults, type Profile } from "./personality-profiles";
 
 /**
  * Firmware v109: personality profiles stored on the robot (SD card, else internal flash) so the touch menu and voice
@@ -20,10 +20,13 @@ const decodedLength = (b64: string) => (b64.length / 4) * 3 - (b64.endsWith("=="
 const toBase64 = (bytes: Uint8Array) => { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };
 const fromBase64 = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
-/** The robot's copy of a profile: everything except the pictures, which travel separately. */
+/**
+ * The robot's copy of a profile: everything except the pictures, which travel separately. A look always carries the
+ * wake phrase (task 28): the robot applies a look key by key, so a missing `wake_model` would keep the last profile's.
+ */
 export function profileJson(p: Profile): string {
-  const { faces: _faces, ...rest } = p;
-  return JSON.stringify({ ...rest, id: robotProfileId(p.id), name: p.name.trim().slice(0, 40) });
+  const { faces: _faces, look, ...rest } = p;
+  return JSON.stringify({ ...rest, ...(look ? { look: withWakeDefaults(look) } : {}), id: robotProfileId(p.id), name: p.name.trim().slice(0, 40) });
 }
 /** Returns an error (Swedish) when the robot would refuse the profile. */
 export function profileProblem(p: Profile): string | null {
@@ -130,7 +133,11 @@ export function differingParts(a: Profile, b: Profile, robotFaces?: RobotProfile
   if (a.system !== b.system) out.push("instruktioner");
   if (a.persona !== b.persona) out.push("personlighet");
   if (j(a.reactions) !== j(b.reactions)) out.push("reaktioner");
-  if (j(a.look) !== j(b.look)) out.push("utseende");
+  const wake = (p: Profile) => j(p.look ? withWakeDefaults(p.look).wake_model : "");
+  const { wake_model: _a, wake_cutoff_milli: _b, ...lookA } = a.look ?? {};
+  const { wake_model: _c, wake_cutoff_milli: _d, ...lookB } = b.look ?? {};
+  if (j(a.look ? lookA : null) !== j(b.look ? lookB : null)) out.push("utseende");
+  if (wake(a) !== wake(b)) out.push("väckningsord");
   if (!facesMatch(a.faces, robotFaces)) out.push("ansiktsbilder");
   return out;
 }

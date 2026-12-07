@@ -30,6 +30,13 @@ describe("task 17 personality profiles", () => {
     expect(next.touch_menu).toBe(false);
     expect(next.awake_brightness).toBe(200);
   });
+  it("task 28: the wake phrase belongs to the profile, a profile without one means Hi Stack Chan", () => {
+    const v112 = { ...robot, wake_model: "hej_din_horunge", wake_cutoff_milli: 950 };
+    expect(pickLook(v112)).toMatchObject({ wake_model: "hej_din_horunge", wake_cutoff_milli: 950 });
+    expect(applyLook(v112, { subtitles: true })).toMatchObject({ wake_model: "", wake_cutoff_milli: 0, wake_word: false });
+    expect(applyLook({ ...robot, wake_model: "" }, { wake_model: "jarvis" }).wake_model).toBe("jarvis");
+    expect(applyLook(robot, { subtitles: true })).not.toHaveProperty("wake_model");  // v111 firmware lacks the key
+  });
   it("does not add settings the robot's firmware lacks", () => {
     const { proximity_control: _a, proximity_threshold: _b, ...old } = robot;
     const next = applyLook({ ...robot }, { proximity_control: true }, old);

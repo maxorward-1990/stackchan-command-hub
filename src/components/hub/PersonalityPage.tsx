@@ -12,6 +12,7 @@ import { useRobotConnection } from "./RobotConnection";
 import { DEFAULT_EYE, FaceSimulator } from "./FaceSimulator";
 import { ReactionsEditor, useRobotReactions } from "./ReactionsEditor";
 import { PersonalityProfiles } from "./PersonalityProfiles";
+import { WakeModels } from "./WakeModels";
 import { applyLook, personalityForRobot, pickLook } from "@/lib/personality-profiles";
 
 const STATE_LABEL: Record<PersonalityState, string> = {
@@ -32,6 +33,7 @@ const ERRORS: Record<string, string> = {
   invalid_led: "Ogiltig lampinställning.", invalid_eye_color: "Ogiltig ögonfärg.", save_failed: "Roboten kunde inte spara.",
   invalid_proximity_threshold: "Närhetsgränsen måste vara 5–2047 i v63, eller 200–2047 i v62.",
   invalid_wake_min_peak: "Ogiltigt ljudskydd för väckning.", invalid_wake_threshold: "Ogiltig väckningskänslighet.",
+  invalid_wake_model: "Ogiltigt namn på väckningsmodell.", invalid_wake_cutoff: "Ogiltig säkerhetsgräns för väckningsordet.",
   invalid_backlog_speed: "Starttempot måste vara 1–8 gånger realtid.",
 };
 const SLEEP_OPTIONS = [[15, "15 s"], [45, "45 s"], [120, "2 min"], [600, "10 min"], [0, "Aldrig"]] as const;
@@ -171,7 +173,9 @@ export function PersonalityPage() {
         <Card>
           <CardHeader><CardTitle>Väckningsord</CardTitle><CardDescription>Starta samtal med rösten i stället för att trycka. {saved !== null && !wakeSupported ? "Flasha v50 och hämta igen för att kunna slå på detta." : ""}</CardDescription></CardHeader>
           <CardContent className="divide-y">
-            <Toggle id="wake_word" label={'Lyssna efter "Hi Stack Chan"'} hint="Bara när roboten är tyst och inte i samtal, kamera eller meny. Ljudet analyseras på roboten och skickas inte vidare förrän frasen hörts. Skärmtryck fungerar som vanligt." checked={p.wake_word ?? false} onChange={(v) => set("wake_word", v)} />
+            <Toggle id="wake_word" label={p.wake_model ? "Lyssna efter väckningsordet" : 'Lyssna efter "Hi Stack Chan"'} hint="Bara när roboten är tyst och inte i samtal, kamera eller meny. Ljudet analyseras på roboten och skickas inte vidare förrän frasen hörts. Skärmtryck fungerar som vanligt." checked={p.wake_word ?? false} onChange={(v) => set("wake_word", v)} />
+            {typeof raw?.wake_model === "string" && <WakeModels model={p.wake_model ?? ""} cutoff={p.wake_cutoff_milli ?? 0} disabled={busy}
+              onModel={(v) => set("wake_model", v)} onCutoff={(v) => set("wake_cutoff_milli", v)} />}
             {(wakeTuningSupported || wakePeakSupported) && <div className="grid gap-4 py-4 sm:grid-cols-2">
               {wakePeakSupported && <div className="space-y-2"><Label>Skydd mot svaga ljud</Label>
                 <Select disabled={busy} value={String(p.wake_min_peak ?? 1500)} onValueChange={(v) => set("wake_min_peak", Number(v))}>

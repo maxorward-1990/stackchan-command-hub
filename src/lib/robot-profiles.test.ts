@@ -14,6 +14,14 @@ describe("v109 robot profiles", () => {
     expect(j.name).toBe("Michael Scott");
     expect(j.system).toBe("Var Michael. Åäö.");
   });
+  it("task 28: a stored look always names its wake phrase, so switching never keeps the previous one", () => {
+    expect(JSON.parse(profileJson(michael)).look).toMatchObject({ eye: "blue", wake_model: "", wake_cutoff_milli: 0 });
+    expect(JSON.parse(profileJson({ ...michael, look: { wake_model: "jarvis" } })).look.wake_model).toBe("jarvis");
+    const { look: _l, faces: _f, ...bare } = michael;
+    expect(JSON.parse(profileJson(bare)).look).toBeUndefined();
+    expect(sameProfileText(michael, { ...michael, look: { eye: "blue", wake_model: "" } as never })).toBe(true);
+    expect(differingParts({ ...bare, look: { eye: "blue" } as never }, { ...bare, look: { eye: "blue", wake_model: "jarvis" } as never })).toEqual(["väckningsord"]);
+  });
   it("splits UTF-8 JSON into base64 chunks that decode on their own", () => {
     const big = "å".repeat(5000);
     const parts = jsonChunks(big);
