@@ -7,6 +7,7 @@
 #include <WiFiClientSecure.h>
 #include "TlsCleanup.h"
 #include "WebResearchMemory.h"
+#include "LiveSetupMemory.h"
 #include <WiFi.h>
 #include <time.h>
 #include <freertos/FreeRTOS.h>
@@ -18,8 +19,12 @@ static String pendingName, pendingArgs, completedResult;
 static uint32_t pendingToken = 0;
 static uint8_t* completedJpeg = nullptr;
 static size_t completedJpegSize = 0;
-struct Candidate { String url, source, title, artist, license; };
-static Candidate candidates[6];
+// v114: every JSON document and the cached candidates live in PSRAM. malloc() puts blocks <= 4 KB in
+// internal RAM, so parsing a Commons answer scattered hundreds of strings there and the ~30 candidate
+// strings kept afterwards split the largest internal block (31.7 -> ~14 KB, v112 and v114 alike);
+// the next Live TLS then failed with esp-aes allocation errors until a reboot.
+static LiveSetupAllocator psramJson;
+static JsonDocument candidateDoc(&psramJson);
 static size_t count = 0;
 static String encoded(const String& s) { return String(InternetPolicy::encode(s.c_str()).c_str()); }
 static String plain(String s) {
@@ -90,18 +95,18 @@ static bool perform(const String& name, JsonVariantConst args, JsonDocument& res
   if (name == "show_internet_image") {
     int index = args["image_id"] | -1;
     if (index < 0 || static_cast<size_t>(index) >= count) { response["error"] = "search_images_first_or_invalid_image_id"; return false; }
-    const auto& c = candidates[index]; uint8_t* bytes = nullptr; size_t size = 0;
-    if (!fetch(c.url, true, bytes, size, error)) { response["error"] = error; return false; }
+    JsonObjectConst c = candidateDoc["c"][index]; uint8_t* bytes = nullptr; size_t size = 0;
+    if (!fetch(String(c["url"] | ""), true, bytes, size, error)) { response["error"] = error; return false; }
     // Transfer bytes, not LCD ownership: rendering stays on the main task.
     preparedJpeg = bytes; preparedSize = size;
     response["ok"] = true; response["displayed"] = false;
-    response["title"] = c.title; response["source_url"] = c.source;
-    response["artist"] = c.artist; response["license"] = c.license;
+    response["title"] = c["title"]; response["source_url"] = c["source"];
+    response["artist"] = c["artist"]; response["license"] = c["license"];
     return true;
   }
   String query = args["query"] | ""; query.trim();
   if (query.isEmpty() || query.length() > 160) { response["error"] = "query_requires_1_to_160_bytes"; return false; }
-  JsonDocument doc;
+  JsonDocument doc(&psramJson);
   if (name == "lookup_wikipedia") {
     String language = args["language"] | "sv";
     if (language != "sv" && language != "en") { response["error"] = "language_must_be_sv_or_en"; return false; }
@@ -117,7 +122,8 @@ static bool perform(const String& name, JsonVariantConst args, JsonDocument& res
     return results.size() > 0;
   }
   if (name == "search_internet_images") {
-    count = 0;
+    count = 0; candidateDoc.clear();
+    JsonArray cache = candidateDoc["c"].to<JsonArray>();
     String url = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiurlwidth=320&format=json&gsrsearch=" + encoded(query + " filemime:image/jpeg");
     if (!json(url, doc, error)) { response["error"] = error; return false; }
     auto results = response["images"].to<JsonArray>();
@@ -125,13 +131,13 @@ static bool perform(const String& name, JsonVariantConst args, JsonDocument& res
       auto info = p.value()["imageinfo"][0]; String mime = info["mime"] | "";
       String thumb = info["thumburl"] | "";
       if (count >= 6 || mime != "image/jpeg" || !InternetPolicy::allowedUrl(thumb.c_str())) continue;
-      auto& c = candidates[count]; c.url = thumb; c.title = String(p.value()["title"] | "");
-      c.source = String(info["descriptionurl"] | "");
-      c.artist = plain(String(info["extmetadata"]["Artist"]["value"] | ""));
-      c.license = String(info["extmetadata"]["LicenseShortName"]["value"] | "");
+      JsonObject c = cache.add<JsonObject>(); c["url"] = thumb; c["title"] = p.value()["title"] | "";
+      c["source"] = info["descriptionurl"] | "";
+      c["artist"] = plain(String(info["extmetadata"]["Artist"]["value"] | ""));
+      c["license"] = info["extmetadata"]["LicenseShortName"]["value"] | "";
       auto entry = results.add<JsonObject>(); entry["image_id"] = count++;
-      entry["title"] = c.title; entry["description"] = plain(String(info["extmetadata"]["ImageDescription"]["value"] | ""));
-      entry["source_url"] = c.source; entry["artist"] = c.artist; entry["license"] = c.license;
+      entry["title"] = c["title"]; entry["description"] = plain(String(info["extmetadata"]["ImageDescription"]["value"] | ""));
+      entry["source_url"] = c["source"]; entry["artist"] = c["artist"]; entry["license"] = c["license"];
     }
     response["ok"] = count > 0;
     response["message"] = "Choose a relevant image_id and call show_internet_image. Results may be unrelated; refine query (English often works better). JPEG photos or illustrations only, no generation. Do not claim visual inspection of an image based only on its description.";
@@ -142,9 +148,10 @@ static bool perform(const String& name, JsonVariantConst args, JsonDocument& res
 static void runOnce() {
   xSemaphoreTake(mutex, portMAX_DELAY);
   String name = pendingName, arguments = pendingArgs;
+  pendingName = String(); pendingArgs = String();  // v114: nothing small stays behind in internal RAM
   uint32_t token = pendingToken;
   xSemaphoreGive(mutex);
-  JsonDocument args, response;
+  JsonDocument args(&psramJson), response(&psramJson);
   uint8_t* jpeg = nullptr; size_t size = 0;
   if (deserializeJson(args, arguments)) {
     response["ok"] = false; response["error"] = "invalid_internet_arguments";
@@ -202,7 +209,7 @@ bool takeResult(String& result) {
   xSemaphoreGive(mutex);
   if (jpeg) {
     bool ok = ScreenImage::showJpeg(jpeg, size); free(jpeg);
-    JsonDocument response; deserializeJson(response, result);
+    JsonDocument response(&psramJson); deserializeJson(response, result);
     response["ok"] = ok; response["displayed"] = ok;
     response["message"] = ok ? "Internet image displayed for 20 seconds. Credit Wikimedia Commons and its creator/license; do not claim it is a photo if it is an illustration." : "jpeg_decode_failed";
     result = ""; serializeJson(response, result);

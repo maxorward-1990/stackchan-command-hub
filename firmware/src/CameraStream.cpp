@@ -1,3 +1,4 @@
+#include <esp_heap_caps.h>
 #include "CameraStream.h"
 #include "CameraCapture.h"
 #include "CameraStreamPolicy.h"
@@ -75,7 +76,7 @@ bool begin(CameraCapture& camera, AuthCheck auth) {
   cfg.max_open_sockets = 2;
   cfg.stack_size = 8192;
   cfg.lru_purge_enable = true;
-  if (httpd_start(&g_server, &cfg) != ESP_OK) { g_server = nullptr; Serial.println("CameraStream: start failed"); return false; }
+  if (httpd_start(&g_server, &cfg) != ESP_OK) { g_server = nullptr; Serial.printf("CameraStream: start failed internal_free=%u internal_largest=%u (retry in 30 s)\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)); return false; }
   httpd_uri_t uri = {};
   uri.uri = "/stream"; uri.method = HTTP_GET; uri.handler = streamHandler;
   httpd_register_uri_handler(g_server, &uri);

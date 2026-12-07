@@ -63,6 +63,7 @@ class WebConfigServer {
   void reply(int code, const char* type, const String& body);
   void reply(int code, const char* type, const char* body);
   void header(const char* name, const String& value);
+  void corsHeaders();
   bool hasArgS(const char* name);
   String argS(const char* name);
   HTTPMethod methodS();

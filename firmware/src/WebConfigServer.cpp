@@ -331,8 +331,8 @@ bool WebConfigServer::begin(const Config& config) {
   }
   // WebServer is not copy-assignable; keep the fixed constructor port for now.
   // Config.port is retained for the future Wi-Fi/config-loader step.
-  const char* headers[] = {"Authorization"};
-  server_.collectHeaders(headers, 1);
+  const char* headers[] = {"Authorization", "Origin"};  // v114: Origin for the hub's CORS (Wi-Fi direct)
+  server_.collectHeaders(headers, 2);
   server_.begin();
   enabled_ = true;
   return true;
@@ -719,7 +719,11 @@ void WebConfigServer::registerRoutes() {
   on("/api/camera/jpeg", HTTP_GET, [this]() { if (requireAuth()) handleCameraJpeg(); });
   on("/api/camera/latest.jpg", HTTP_GET, [this]() { if (requireAuth()) handleCameraJpeg(); });
   on("/api/sensors", HTTP_GET, [this]() { if (requireAuth()) handleSensors(); });
-  server_.onNotFound([this]() { if (requireAuth()) handleNotFound(); });
+  server_.onNotFound([this]() {
+    // v114: CORS preflight from Command Hub (Wi-Fi direct); answered without auth, carries no data.
+    if (server_.method() == HTTP_OPTIONS) { corsHeaders(); server_.send(204); return; }
+    if (requireAuth()) handleNotFound();
+  });
 }
 
 
@@ -1917,8 +1921,20 @@ void WebConfigServer::on(const char* path, HTTPMethod method, std::function<void
   routes_.push_back({String(path), method, fn});
   server_.on(path, method, fn);
 }
+// v114: only Command Hub's own origin may read answers from a browser (Wi-Fi direct, Chrome Local Network
+// Access); any other site still gets no CORS headers, so it cannot read the robot.
+static constexpr const char* kHubOrigin = "https://maxorward-1990.github.io";
+void WebConfigServer::corsHeaders() {
+  if (server_.header("Origin") != kHubOrigin) return;
+  server_.sendHeader("Access-Control-Allow-Origin", kHubOrigin);
+  server_.sendHeader("Vary", "Origin");
+  server_.sendHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  server_.sendHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  server_.sendHeader("Access-Control-Allow-Private-Network", "true");
+  server_.sendHeader("Access-Control-Max-Age", "600");
+}
 void WebConfigServer::reply(int code, const char* type, const String& body) {
-  if (!serial_active_) { server_.send(code, type, body); return; }
+  if (!serial_active_) { corsHeaders(); server_.send(code, type, body); return; }
   serial_code_ = code;
   if (String(type).startsWith("application/json")) serial_out_ = body;
   else { JsonDocument d; d["ok"] = code < 400; d["content_type"] = type; d["bytes"] = body.length(); serializeJson(d, serial_out_); }

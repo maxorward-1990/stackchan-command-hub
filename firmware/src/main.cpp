@@ -443,7 +443,12 @@ void setup() {
   }
 
   setupMenuAndBluetooth();
-  NfcTag::begin(kNfcUrl);  // v110: phone against the body opens Command Hub
+  {
+    // v110: phone against the body opens Command Hub; v114 adds the robot's IP so the hub connects over Wi-Fi.
+    String nfcUrl = kNfcUrl;
+    if (WiFi.status() == WL_CONNECTED) nfcUrl += "&robot=" + WiFi.localIP().toString();
+    NfcTag::begin(nfcUrl.c_str());
+  }
   PerfMonitor::begin();
   SensorMonitor::begin();
   WakeWord::begin();
@@ -815,8 +820,10 @@ void loop() {
   }
   // Live camera (surveillance) mode: a viewer on :81/stream pauses voice.
   static bool streamServerStarted = false;
-  if (!streamServerStarted && WiFi.status() == WL_CONNECTED) {
+  static uint32_t streamNextTryMs = 0;  // v113: retry every 30 s instead of every loop (failed 3791x with BLE kept)
+  if (!streamServerStarted && WiFi.status() == WL_CONNECTED && (int32_t)(millis() - streamNextTryMs) >= 0) {
     streamServerStarted = CameraStream::begin(camera, [](const String& a) { return webConfig.checkAuthHeader(a); });
+    if (!streamServerStarted) streamNextTryMs = millis() + 30000;
   }
   stallMark("sensors");
   CameraStream::setVoiceBusy(gemini.isSpeaking() || AudioDiagnostics::busy());
