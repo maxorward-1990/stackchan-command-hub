@@ -35,8 +35,13 @@ export function RobotConnection({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     if (usb.connected || bt.connected) { setNetwork(false); return; }
-    let active = true;
-    const check = () => void bridgeOnline().then((ok) => { if (active) setNetwork(ok); });
+    let active = true, misses = 0;
+    // A robot busy with a voice turn or a slow hotspot can miss one check; only three misses in a row disconnect.
+    const check = () => void bridgeOnline().then((ok) => {
+      if (!active) return;
+      misses = ok ? 0 : misses + 1;
+      if (ok) setNetwork(true); else if (misses >= 3) setNetwork(false);
+    });
     check(); const timer = setInterval(check, 10000);
     return () => { active = false; clearInterval(timer); };
   }, [usb.connected, bt.connected]);

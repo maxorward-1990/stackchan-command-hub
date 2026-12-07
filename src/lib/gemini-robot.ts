@@ -110,7 +110,7 @@ export const VOICES = ["Puck", "Aoede", "Charon", "Kore", "Fenrir", "Leda", "Oru
 
 export async function bridgeOnline(): Promise<boolean> {
   if (serialConnected() || bluetoothConnected()) return true;
-  try { const url = base(); const r = await fetch(`${url}/api/status`, localInit(url, { signal: AbortSignal.timeout(3000) })); return r.ok; } catch { return false; }
+  try { const url = base(); const r = await fetch(`${url}/api/status`, localInit(url, { signal: AbortSignal.timeout(5000) })); return r.ok; } catch { return false; }
 }
 
 export interface SearchTestResult {
