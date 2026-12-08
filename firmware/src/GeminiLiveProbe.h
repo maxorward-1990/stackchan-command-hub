@@ -251,6 +251,8 @@ class GeminiLiveProbe {
   SearchHandoffPolicy::Gate search_handoff_;
   String handoff_query_;
   bool handoff_resume_voice_ = false;
+  unsigned long handoff_queued_ms_ = 0;
+  bool last_image_search_empty_ = false;  // v116: no repeated image searches after zero results  // v116: speech drains before an image handoff closes Live
   String handoff_tool_, handoff_args_;  // v99: Wikipedia/Commons handoff (search_handoff_.kind == Visual)
   uint8_t* handoff_packet_ = nullptr;
   size_t handoff_packet_size_ = 0;

@@ -19,6 +19,8 @@ class EmotionController {
   static void invalidateFaceCopy();
   // v91: keep the talking mouth (and its frame rate) under an emotion shown while the robot speaks.
   void setTalkOverlay(bool on) { if (talkOverlay_ != on) { talkOverlay_ = on; lastFaceMs_ = 0; } }
+  // v116: the mouth rests while speech audio has run out (playback underrun), so it never moves silently.
+  void setMouthPaused(bool on) { if (mouthPaused_ != on) { mouthPaused_ = on; lastFaceMs_ = 0; } }
   // v46: re-apply saved personality (brightness/LED/eyes) right after it changes.
   void applyPersonality() { applyBrightness(); forceRedraw(); }
 
@@ -52,6 +54,7 @@ class EmotionController {
   uint16_t frame_ = 0;
   bool sleepDisplayOff_ = false;
   bool talkOverlay_ = false;
+  bool mouthPaused_ = false;
   // v103: owner face image per emotion (FaceImages); pushed to the LCD only when it changes.
   bool imageDirty_ = true;
   int imageShown_ = -1;

@@ -43,4 +43,9 @@ int main() {
     g.stage = s; g.cancel();
     assert(!g.active() && !g.result(100) && !g.ready()); // Late results after Stop cannot restart Live.
   }
+  // v116: no repeated image search in the same chain after zero results.
+  assert(blockRepeatImageSearch(true, true, true));
+  assert(!blockRepeatImageSearch(false, true, true));
+  assert(!blockRepeatImageSearch(true, false, true));
+  assert(!blockRepeatImageSearch(true, true, false));
 }

@@ -40,4 +40,9 @@ int main() {
   // Long queued speech is not a stall while playback is making progress.
   assert(!drainStalled(20000, 18000));
   assert(drainStalled(23000, 18000));
+  // v116: an image handoff waits for queued or playing speech, never longer than 20 s.
+  assert(waitBeforeHandoff(true, false, 0));
+  assert(waitBeforeHandoff(false, true, 19999));
+  assert(!waitBeforeHandoff(false, false, 0));
+  assert(!waitBeforeHandoff(true, true, 20000));
 }

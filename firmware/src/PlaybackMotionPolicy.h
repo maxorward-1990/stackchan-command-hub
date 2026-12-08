@@ -32,6 +32,12 @@ inline bool canListen(bool motion, bool tools, bool audio, bool turnPending) {
 inline bool drainStalled(uint32_t now, uint32_t lastProgress) {
   return static_cast<uint32_t>(now - lastProgress) >= 5000;
 }
+// v116: before an image handoff closes Live, the speech already received plays out (queue + speaker),
+// bounded so a stalled speaker can never keep the tool waiting.
+inline constexpr uint32_t handoffDrainMs = 20000;
+inline bool waitBeforeHandoff(bool queued, bool playing, uint32_t waitedMs) {
+  return (queued || playing) && waitedMs < handoffDrainMs;
+}
 struct DanceStep { int x, y, speed; uint16_t holdMs; };
 inline constexpr DanceStep dance[] = {
   {-160,40,500,400}, {160,70,500,400}, {-160,20,500,400},

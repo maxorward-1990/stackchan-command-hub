@@ -21,6 +21,12 @@ inline bool parallelConnect(bool enabled, size_t internalFree, size_t internalLa
 // result arrives as a new turn. Never parallel. A resumed visual answer may chain one more visual tool
 // (search_internet_images -> show_internet_image) up to maxHops per user turn; a search never repeats.
 enum class Kind { Search, Visual };
+// v116: after an image search found nothing, Gemini repeated almost the same search 3-4 times (each one a
+// Live close + reconnect, ~5 s of silence, and fragmented RAM). A further image search in the same chain is
+// answered at once, without a handoff, so the model tells the user instead.
+inline bool blockRepeatImageSearch(bool chained, bool lastSearchEmpty, bool isImageSearch) {
+  return chained && lastSearchEmpty && isImageSearch;
+}
 constexpr unsigned maxHops = 3;
 inline bool parallelAllowed(Kind kind) { return kind == Kind::Search; }
 enum class Stage { Idle, Queued, Searching, Reconnecting, Answering };

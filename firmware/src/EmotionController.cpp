@@ -68,6 +68,7 @@ void EmotionController::begin() {
 }
 
 bool EmotionController::setEmotion(const String& emotion) {
+  mouthPaused_ = false;  // v116: every face change starts with a moving mouth again
   String normalized;
   Mode next = parseMode(emotion, normalized);
   Mode previous = mode_;
@@ -386,7 +387,7 @@ void EmotionController::renderFace() {
     case Mode::Speaking:
       eyeColor = TFT_GREENYELLOW;
       accent = TFT_GREEN;
-      talking = true;
+      talking = !mouthPaused_;
       // Advance viseme shapes faster than the LCD redraw cadence. This makes
       // the mouth feel closer to speech speed without increasing display load
       // (28ms redraw cadence previously caused audible voice stutter).
@@ -500,7 +501,7 @@ void EmotionController::renderFace() {
     }
   }
 
-  if (talkOverlay_ && !talking && mode_ != Mode::Sleep) {
+  if (talkOverlay_ && !talking && !mouthPaused_ && mode_ != Mode::Sleep) {
     talking = true;
     talkShape = (frame_ * 2) % 8;
   }

@@ -140,6 +140,11 @@ static bool perform(const String& name, JsonVariantConst args, JsonDocument& res
       entry["source_url"] = c["source"]; entry["artist"] = c["artist"]; entry["license"] = c["license"];
     }
     response["ok"] = count > 0;
+    if (!count) {  // v116: a clear answer instead of "refine query", which made Gemini repeat the search
+      response["error"] = "no_images_found";
+      response["message"] = "No images found. Do not repeat this search. Tell the user briefly and suggest asking for just the name of the place or thing (words like daytime, evening or photo rarely match).";
+      return false;
+    }
     response["message"] = "Choose a relevant image_id and call show_internet_image. Results may be unrelated; refine query (English often works better). JPEG photos or illustrations only, no generation. Do not claim visual inspection of an image based only on its description.";
     return count > 0;
   }
@@ -159,8 +164,8 @@ static void runOnce() {
     perform(name, args.as<JsonVariantConst>(), response, jpeg, size);
   }
   String serialized; serializeJson(response, serialized);
-  Serial.printf("InternetVisual: completed ok=%s stack_free_bytes=%u\n",
-                response["ok"].as<bool>() ? "true" : "false",
+  Serial.printf("InternetVisual: completed ok=%s error=%s stack_free_bytes=%u\n",
+                response["ok"].as<bool>() ? "true" : "false", response["error"] | "",
                 static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
   xSemaphoreTake(mutex, portMAX_DELAY);
   if (state.complete(token)) {

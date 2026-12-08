@@ -258,6 +258,16 @@ void GeminiLiveProbe::loop() {
     const SearchHandoffPolicy::Kind kind = search_handoff_.kind;
     const unsigned hops = search_handoff_.hops;
     const bool visual = kind == SearchHandoffPolicy::Kind::Visual;
+    // v116: the speech that arrived before the image request plays to the end first. Closing Live empties the
+    // audio queue, and with the 32 KB TCP window several seconds were queued, so the robot stopped mid-sentence.
+    // No new Live frames are read meanwhile; bounded by PlaybackMotionPolicy::handoffDrainMs.
+    if (visual && PlaybackMotionPolicy::waitBeforeHandoff(audioFifoCount() > 0, M5.Speaker.isPlaying(1) > 0,
+                                                          millis() - handoff_queued_ms_)) {
+      if (audioFifoCount()) pumpAudio();
+      return;
+    }
+    if (visual && (audioFifoCount() || M5.Speaker.isPlaying(1)))
+      Serial.printf("[SEARCH] handoff_drain_timeout queued_ms=%lu\n", static_cast<unsigned long>(queuedAudioSamples() / 24));
     if (visual) {
       // v99 (task 14): Wikipedia/Commons TLS never runs beside Live TLS (esp-aes DMA allocation failed).
       WakeWord::stop();
@@ -301,6 +311,7 @@ void GeminiLiveProbe::loop() {
     String result;
     if (!(search_handoff_.kind == SearchHandoffPolicy::Kind::Visual ? InternetVisual::takeResult(result)
                                                                      : WebResearch::takeResult(result))) return;
+    last_image_search_empty_ = handoff_tool_ == "search_internet_images" && result.indexOf("\"ok\":false") >= 0;
     const unsigned long searchMs = millis() - pending_tool_started_ms_;
     if (!search_handoff_.result(result.length()) || !buildSearchAnswer(result)) {
       last_error_ = "search_answer_allocation_or_result_failed"; disconnect(true, "error"); return;
@@ -811,8 +822,10 @@ void GeminiLiveProbe::pumpAudio() {
     if (!PlaybackMotionPolicy::readyToPlay(queuedAudioSamples(), millis() - audio_prefill_started_ms_, turn_complete_pending_, audio_restarting_)) return;
     audio_prefilling_ = false;
     audio_restarting_ = false;
+    if (emotion_) emotion_->setMouthPaused(false);
   } else if (speaking_ && !slots && !audioFifoCount() && !turn_complete_pending_) {
     ++audio_underruns_;
+    if (emotion_) emotion_->setMouthPaused(true);  // v116: no silent talking mouth
     audio_prefilling_ = true;
     audio_restarting_ = true;
     audio_prefill_started_ms_ = millis();
@@ -1582,6 +1595,17 @@ void GeminiLiveProbe::handleToolCalls(JsonArray functionCalls) {
         // v99 (task 14): handed off like search_web, Live closes first (no parallel TLS).
         String args; serializeJson(fc["args"], args);
         const String request = toolName + " " + args;
+        const bool chained = search_handoff_.stage == SearchHandoffPolicy::Stage::Answering;
+        if (!chained) last_image_search_empty_ = false;
+        if (SearchHandoffPolicy::blockRepeatImageSearch(chained, last_image_search_empty_, toolName == "search_internet_images")) {
+          Serial.println("[SEARCH] repeat_image_search_blocked (previous search found no images)");
+          auto blocked = functionResponses.add<JsonObject>();
+          if (id && id[0]) blocked["id"] = id;
+          blocked["name"] = name; blocked["response"]["ok"] = false;
+          blocked["response"]["error"] = "no_images_found";
+          blocked["response"]["message"] = "The previous image search found no images. Do not search again now. Tell the user briefly that no image was found and suggest asking for just the name of the place or thing, without words like daytime, evening or photo.";
+          continue;
+        }
         if (id && id[0] && pending_search_id_.isEmpty() && pending_internet_id_.isEmpty() &&
             !SmartHome::busy() && !InternetVisual::busy() &&
             search_handoff_.queue(request.length(), true, WebResearch::busy(), SearchHandoffPolicy::Kind::Visual)) {
@@ -1589,6 +1613,7 @@ void GeminiLiveProbe::handleToolCalls(JsonArray functionCalls) {
           handoff_resume_voice_ = continuous_conversation_;
           if (realtime_recording_) stopRealtimeRecord();
           if (emotion_) emotion_->setEmotion("thinking");
+          handoff_queued_ms_ = millis();
           Serial.println("[SEARCH] phase=handoff_queued kind=visual (arguments in [VERKTYG] line)");
           continue;
         }

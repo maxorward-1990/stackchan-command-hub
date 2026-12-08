@@ -20,7 +20,7 @@ assert 'nfcUrl += "&robot=" + WiFi.localIP().toString();' in main
 longest = 'maxorward-1990.github.io/stackchan-command-hub/?via=nfc&robot=255.255.255.255'
 assert len(longest) <= 136, len(longest)
 
-assert 'CONFIG_LWIP_TCP_WND_DEFAULT=16384' in ini and 'CONFIG_LWIP_TCP_RECVMBOX_SIZE=16' in ini
+assert 'CONFIG_LWIP_TCP_WND_DEFAULT=32768' in ini and 'CONFIG_LWIP_TCP_SND_BUF_DEFAULT=16384' in ini and 'CONFIG_LWIP_TCP_RECVMBOX_SIZE=16' in ini
 assert 'CONFIG_BT_NIMBLE' not in ini  # v113 flags gave no gain
 print('v114 wiring ok')
 
