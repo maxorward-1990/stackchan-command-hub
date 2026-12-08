@@ -264,7 +264,7 @@ void M5StackChan_Class::servo_init()
     ServoConfig_t yaw_servo_config;
     yaw_servo_config.id                     = 1;
     yaw_servo_config.defaultZeroPos         = 460;
-    yaw_servo_config.angleLimit             = uitk_intl::Vector2i(-1280, 1280);
+    yaw_servo_config.angleLimit             = uitk_intl::Vector2i(-1430, 1680);  // full raw 0..1000 (TV/IR yaw test)
     yaw_servo_config.rawPosLimit            = uitk_intl::Vector2i(0, 1000);
     yaw_servo_config.settingNs              = "servo";
     yaw_servo_config.settingZeroPositionKey = "zero_pos_1";

@@ -58,6 +58,7 @@ SelectedStorage storage;
 #include "ConfigManager.h"
 #include "EmotionController.h"
 #include "ServoGestureController.h"
+#include "Rc6Policy.h"
 #include "CameraCapture.h"
 #include "CameraStream.h"
 #include "ResetReasonPolicy.h"
@@ -506,6 +507,94 @@ static void handleSerialCommand(const String& line) {
   switch (c.verb) {
     case Verb::None: return;
     case Verb::Help: serialHelp(); return;
+    case Verb::Ir: {
+      // TV/IR phase 0 test: one RC6 frame on the IR LED (GPIO 5), 36 kHz carrier via RMT.
+      static bool irReady = false;
+      static bool irToggle = false;
+      constexpr int kIrPin = 5;
+      if (c.ir == SerialCommandPolicy::IrOp::Led) {
+        if (irReady) { rmtDeinit(kIrPin); irReady = false; }
+        pinMode(kIrPin, OUTPUT); digitalWrite(kIrPin, HIGH);
+        Serial.printf("CMD ir: led high readback=%d\n", digitalRead(kIrPin));
+        delay(c.a);
+        digitalWrite(kIrPin, LOW);
+        Serial.printf("CMD ir: led low readback=%d\n", digitalRead(kIrPin));
+        return;
+      }
+      if (!irReady) irReady = rmtInit(kIrPin, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 1000000) &&
+                              rmtSetCarrier(kIrPin, true, false, 36000, 0.33f);
+      if (!irReady) { Serial.println("CMD ir: rmt init failed"); return; }
+      // Learned frame from the remote: receiver output is active low (low = carrier present).
+      static rmt_data_t learned[96];
+      static size_t learnedCount = 0;
+      constexpr int kIrRxPin = 10;
+      if (c.ir == SerialCommandPolicy::IrOp::Learn) {
+        static bool rxReady = false;
+        if (!rxReady) rxReady = rmtInit(kIrRxPin, RMT_RX_MODE, RMT_MEM_NUM_BLOCKS_2, 1000000) &&
+                                rmtSetRxMaxThreshold(kIrRxPin, 20000);  // 20 ms silence ends a frame
+        if (!rxReady) { Serial.println("CMD ir: rx init failed"); return; }
+        Serial.println("CMD ir: learning, press the remote button once (8 s)");
+        size_t num = 96;
+        const bool got = rmtRead(kIrRxPin, learned, &num, 8000);
+        learnedCount = got ? num : 0;
+        Serial.printf("CMD ir: learned=%d symbols=%u\n", got ? 1 : 0, static_cast<unsigned>(learnedCount));
+        for (size_t i = 0; i < learnedCount && i < 48; ++i)
+          Serial.printf("  %u: %c%u %c%u\n", static_cast<unsigned>(i), learned[i].level0 ? 'H' : 'L', learned[i].duration0,
+                        learned[i].level1 ? 'H' : 'L', learned[i].duration1);
+        return;
+      }
+      if (c.ir == SerialCommandPolicy::IrOp::Replay) {
+        if (!learnedCount) { Serial.println("CMD ir: nothing learned"); return; }
+        rmt_data_t out[96] = {};
+        for (size_t i = 0; i < learnedCount; ++i) {
+          out[i] = learned[i];
+          out[i].level0 = learned[i].level0 ? 0 : 1;  // low from the receiver = carrier on
+          out[i].level1 = learned[i].level1 ? 0 : 1;
+          if (!out[i].duration1) { out[i].duration1 = 2000; out[i].level1 = 0; }
+        }
+        rmtSetCarrier(kIrPin, true, false, static_cast<uint32_t>(c.a) * 1000, 0.33f);
+        const bool ok = rmtWrite(kIrPin, out, learnedCount, 300);
+        rmtSetCarrier(kIrPin, true, false, 36000, 0.33f);
+        Serial.printf("CMD ir: replay symbols=%u khz=%d sent=%d\n", static_cast<unsigned>(learnedCount), c.a, ok ? 1 : 0);
+        return;
+      }
+      Rc6Policy::Pulse pulses[Rc6Policy::maxPulses];
+      const size_t n = Rc6Policy::encode(static_cast<uint8_t>(c.a), static_cast<uint8_t>(c.b), irToggle, pulses, Rc6Policy::maxPulses);
+      irToggle = !irToggle;  // like a remote: every new press flips the toggle bit
+      rmt_data_t items[Rc6Policy::maxPulses / 2 + 1] = {};
+      size_t k = 0;
+      for (size_t i = 0; i < n; i += 2, ++k) {
+        items[k].level0 = 1; items[k].duration0 = pulses[i].us;
+        items[k].level1 = 0; items[k].duration1 = i + 1 < n ? pulses[i + 1].us : 2700;
+      }
+      const bool ok = n && rmtWrite(kIrPin, items, k, 200);
+      Serial.printf("CMD ir: rc6 address=%d command=%d toggle=%d pulses=%u sent=%d\n", c.a, c.b, irToggle ? 0 : 1,
+                    static_cast<unsigned>(n), ok ? 1 : 0);
+      return;
+    }
+    case Verb::Yaw: {
+      // TV/IR phase 0 test: never during voice, camera or a gesture (servo has one owner).
+      if (gemini.isSpeaking() || servoGestures.active()) { Serial.println("CMD yaw: busy"); return; }
+      auto& m = M5StackChan.Motion;
+      if (c.yaw == SerialCommandPolicy::YawOp::Pos) m.moveYaw(c.a, 300);
+      else if (c.yaw == SerialCommandPolicy::YawOp::Home) m.moveYaw(0, 300);
+      else if (c.yaw == SerialCommandPolicy::YawOp::Rot) {
+        const uint32_t t0 = millis();
+        m.rotateYaw(c.a);
+        while (millis() - t0 < static_cast<uint32_t>(c.b)) {
+          delay(100);
+          Serial.printf("CMD yaw: t=%lu angle=%d\n", static_cast<unsigned long>(millis() - t0), m.getCurrentYawAngle());
+        }
+        m.rotateYaw(0);
+      }
+      if (c.yaw != SerialCommandPolicy::YawOp::Read) {
+        const uint32_t t0 = millis();
+        while (millis() - t0 < 4000) { delay(200); if (c.yaw == SerialCommandPolicy::YawOp::Rot || !m.isXMoving()) break; }
+      }
+      Serial.printf("CMD yaw: op=%d angle=%d (0.1 deg; position readout clamps to -1430..1680)\n",
+                    static_cast<int>(c.yaw), m.getCurrentYawAngle());
+      return;
+    }
     case Verb::Status: serialStatus(); return;
     case Verb::Mic: serialMicTest(); return;
     case Verb::Search:
