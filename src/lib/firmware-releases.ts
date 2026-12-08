@@ -22,6 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
+  { id: "v116", experimental: true, version: "custom-v116", file: "/firmware/v116-app.bin", md5: "979daff8744f4b950d01809e86ef3435", size: 3520064, kind: "app", date: "2026-12-08",
+    parts: [
+      { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
+      { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
+    ],
+    notes: ["Mottagningsfönster 32 KB: mindre hack via mobil-hotspot (sändbuffert kvar på 16 KB, inga minnesavbrott)", "Roboten pratar klart innan den hämtar en bild", "Ingen upprepad bildsökning efter 0 träffar, den säger direkt att inget hittades", "Munnen står still när ljudet tar slut mitt i ett svar", "Felorsak för bildhämtning syns i loggen", "Byggd av GitHub från commit 2f1672d", "v112 är fortfarande rekommenderad tills v116 testats på roboten"] },
   { id: "v114", experimental: true, version: "custom-v114", file: "/firmware/v114-app.bin", md5: "9fda758d3b79b97cd259e10e0303780e", size: 3518480, kind: "app", date: "2026-12-07",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
