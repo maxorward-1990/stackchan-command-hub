@@ -19,6 +19,12 @@ import { SPEECH_LANGUAGES, isSpeechLanguages } from "@/lib/audio-diagnostics";
 
 export { migrateLanguagePrompt } from "@/lib/personality-profiles";
 
+// v117: Live models the firmware knows (LiveModelPolicy); 3.1 is Google's "legacy" model since 2026-12-02.
+const GEMINI_MODELS = [
+  ["models/gemini-3.1-flash-live-preview", "Gemini 3.1 Flash Live (äldre, stabil)"],
+  ["models/gemini-4-live", "Gemini 4 Live (nyast, december 2026)"],
+] as const;
+
 const run = async (label: string, fn: () => Promise<unknown>) => {
   try { await fn(); toast.success(label); } catch (e) { toast.error((e as Error).message); }
 };
@@ -123,6 +129,16 @@ export function RobotSettings() {
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>{VOICES.map((v) => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent>
                 </Select></div>
+              <div className="space-y-2"><Label htmlFor="gemini-model">Gemini-modell</Label>
+                <Select value={rt.gemini_model} onValueChange={(v) => upd({ gemini_model: v })}>
+                  <SelectTrigger id="gemini-model"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {GEMINI_MODELS.map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}
+                    {!GEMINI_MODELS.some(([id]) => id === rt.gemini_model) && <SelectItem value={rt.gemini_model}>{rt.gemini_model || "Standard"}</SelectItem>}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">Gemini 4 Live kräver firmware v117 eller senare. Från v117 gäller bytet vid nästa samtal; äldre firmware behöver ”Spara och starta om”.</p>
+              </div>
               {rt.speech_languages !== undefined && <div className="space-y-2">
                 <Label htmlFor="speech-languages">Talade språk</Label>
                 <Select value={rt.speech_languages} onValueChange={(v) => { if (isSpeechLanguages(v)) upd({ speech_languages: v }); }}>

@@ -38,6 +38,7 @@ String apply(JsonVariantConst in, Settings& s) {
       !flag("status_text", s.statusText) || !flag("listening_waves", s.listeningWaves) ||
       !flag("eyebrows", s.eyebrows) || !flag("cheeks", s.cheeks) || !flag("wake_word", s.wakeWord) ||
       !flag("search_parallel_connect", s.searchParallelConnect) ||
+      !flag("google_search", s.googleSearch) || !flag("live_resume", s.liveResume) ||
       !flag("wake_near_miss_log", s.wakeNearMissLog) || !flag("sd_log", s.sdLog)) return "invalid_flag";
   if (!in["wake_threshold_milli"].isNull()) {
     if (!in["wake_threshold_milli"].is<long>() || !WakeWordPolicy::validThresholdMilli(in["wake_threshold_milli"].as<long>())) return "invalid_wake_threshold";
@@ -106,6 +107,8 @@ void toJson(JsonObject o) {
   o["wake_cutoff_milli"] = g.wakeCutoffMilli;
   o["start_backlog_speed"] = g.startBacklogSpeed;
   o["search_parallel_connect"] = g.searchParallelConnect;
+  o["google_search"] = g.googleSearch;
+  o["live_resume"] = g.liveResume;
   o["sd_log"] = g.sdLog;
   JsonObject led = o["led"].to<JsonObject>();
   JsonObject eye = o["eye"].to<JsonObject>();

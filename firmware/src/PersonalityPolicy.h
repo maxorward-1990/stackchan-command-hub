@@ -37,6 +37,8 @@ struct Settings {
   uint16_t wakeCutoffMilli = 0;  // v112: microWakeWord cutoff override, 0 = the model manifest
   bool wakeNearMissLog = false;  // v97: diagnostic shadow WakeNet at 0.40 (extra CPU/PSRAM while on)
   bool searchParallelConnect = true;  // v97: reconnect Live while the web search runs
+  bool googleSearch = false;          // v117: Gemini's built-in Google Search instead of Tavily search_web
+  bool liveResume = true;             // v117: Live session resumption + context compression + resume after a drop
   bool sdLog = true;                  // v100: key events to the SD ring log (/api/log) when a card is present
   uint8_t startBacklogSpeed = ConversationStartPolicy::defaultBacklogSpeed;  // v97: x real time
   Led led[StateCount];

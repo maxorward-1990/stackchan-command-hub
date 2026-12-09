@@ -96,6 +96,8 @@ export function personalityForRobot(p: Personality, raw: Partial<Personality>): 
   if (typeof raw.wake_min_peak === "number") out.wake_min_peak = wake_min_peak ?? 1500;
   if (typeof raw.proximity_control !== "boolean") { delete out.proximity_control; delete out.proximity_threshold; }
   if (typeof raw.start_backlog_speed !== "number") delete out.start_backlog_speed;
+  if (typeof raw.google_search !== "boolean") delete out.google_search;
+  if (typeof raw.live_resume !== "boolean") delete out.live_resume;
   if (typeof raw.wake_word !== "boolean") {
     delete out.wake_word;
     if (typeof raw.status_text !== "boolean") { delete out.status_text; delete out.listening_waves; delete out.eyebrows; delete out.cheeks; }

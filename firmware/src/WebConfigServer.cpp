@@ -1095,6 +1095,9 @@ void WebConfigServer::handleRuntimeSave() {
   out["speech_languages"] = cfg["speech_languages"] | "sv-en";
   if (ok) gemini_.setSpeechLanguages(String(cfg["speech_languages"] | "sv-en"));
   out["language_apply"] = "next_gemini_session";
+  if (ok) gemini_.setModel(String(cfg["gemini_model"] | ""));  // v117: model switch without a reboot
+  out["gemini_model"] = gemini_.model();
+  out["model_apply"] = "next_gemini_session";
   bool reboot = in["reboot"] | false;
   out["rebooting"] = reboot;
   out["secrets"] = "redacted";

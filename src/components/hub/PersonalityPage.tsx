@@ -205,6 +205,8 @@ export function PersonalityPage() {
               </Select>
               <p className="text-xs text-muted-foreground">Det du säger medan roboten kopplar upp sparas och skickas sedan ikapp. Snabbare ger kortare väntan på svar; om Gemini börjar höra fel vid samtalsstart, välj ett lägre tempo.</p>
             </div>}
+            {typeof saved?.google_search === "boolean" && <Toggle id="google_search" label="Googles sökning i stället för Tavily" hint="Gemini söker själv på Google utan att samtalet kopplas ner, så svaret kommer snabbare. Kräver att Gemini-nyckeln har betalning aktiverad i Google AI Studio (gratisnivån stänger samtalet med &quot;quota&quot;-fel); därefter är 5 000 sökningar i månaden gratis. Av: Tavily-sökningen används som tidigare." checked={p.google_search ?? false} onChange={(v) => set("google_search", v)} />}
+            {typeof saved?.live_resume === "boolean" && <Toggle id="live_resume" label="Återuppta samtal efter avbrott" hint="Ett avbrutet samtal (nätverksglapp eller Googles byte efter cirka 10 minuter) kopplas upp igen med samma sammanhang, och långa samtal komprimeras i stället för att stoppas efter 15 minuter." checked={p.live_resume ?? true} onChange={(v) => set("live_resume", v)} />}
           </CardContent>
         </Card>
 

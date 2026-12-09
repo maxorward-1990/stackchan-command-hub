@@ -16,6 +16,7 @@
 #include "CapabilityPolicy.h"
 #include "InternetVisual.h"
 #include "WebResearch.h"
+#include "Personality.h"
 #include "SmartHome.h"
 #include "ReactionPolicy.h"
 #include <M5StackChan.h>
@@ -245,7 +246,8 @@ String GeminiToolBridge::functionDeclarationsJson() {
   webImage["description"] = "Download and display a relevant image_id from the latest search_internet_images results. No arbitrary URL access. Only claim it is displayed after ok=true; identify source/creator and do not pretend an illustration is a photograph.";
   auto wp = webImage["parameters"].to<JsonObject>(); wp["type"] = "object";
   wp["properties"]["image_id"]["type"] = "integer"; wp["required"].add("image_id");
-  if (WebResearch::available()) {
+  // v117: with google_search on, Gemini searches itself (setup googleSearch tool); Tavily is not declared.
+  if (WebResearch::available() && !Personality::get().googleSearch) {
     auto search = arr.add<JsonObject>(); search["name"] = "search_web";
     search["description"] = "Search the public web (Tavily search API) for current information, news, prices, comparisons and facts beyond Wikipedia. Use whenever the user asks you to google/search/check online or freshness matters. Returns result titles, URLs and short snippets. Send a short standalone public query in the best language for the topic, never personal details, secrets or conversation history. Stay silent while waiting; do not announce success until ok=true.";
     auto params = search["parameters"].to<JsonObject>(); params["type"] = "object";

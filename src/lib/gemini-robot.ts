@@ -142,6 +142,8 @@ export interface Personality {
   proximity_threshold_min?: number;
   wake_min_peak?: number; wake_threshold_milli?: number;
   start_backlog_speed?: number; search_parallel_connect?: boolean; wake_near_miss_log?: boolean; sd_log?: boolean;
+  /** v117: Gemini's built-in Google Search instead of Tavily; Live session resumption + context compression. */
+  google_search?: boolean; live_resume?: boolean;
   /** v112: owner-trained microWakeWord model in /wake ("" = WakeNet "Hi Stack Chan"); cutoff 0 = the manifest's. */
   wake_model?: string; wake_cutoff_milli?: number;
   led: Record<PersonalityState, LedSetting>; eye: Record<PersonalityState, string>;

@@ -40,6 +40,7 @@ class GeminiLiveProbe {
   bool vadEndSensitivityLow() const { return vad_end_sensitivity_low_; }
   bool vadTurnIncludesAllInput() const { return vad_turn_includes_all_input_; }
   void setModel(const String& model) { if (model.length()) model_ = model; }
+  const String& model() const { return model_; }
   void setVoiceName(const String& voiceName) { if (voiceName.length()) voice_name_ = voiceName; }
   void setSpeechLanguages(const String& languages) { speech_languages_ = languages; }
   const String& speechLanguages() const { return speech_languages_; }
@@ -240,6 +241,16 @@ class GeminiLiveProbe {
   bool vad_turn_includes_all_input_ = true;
   String api_key_storage_;
   String model_ = "models/gemini-3.1-flash-live-preview";
+  // v117 (LiveModelPolicy): session resumption handle, async-tool turn guard, resume after a drop.
+  String resume_handle_;
+  uint32_t resume_handle_ms_ = 0;
+  bool resume_sent_ = false;              // this connection's setup carried a handle
+  bool resume_reconnect_pending_ = false; // loop() reconnects with the handle after an unexpected drop
+  uint32_t last_auto_resume_ms_ = 0;
+  uint32_t tool_response_ms_ = 0;         // last toolResponse sent, for holdSilentTurnComplete
+  bool audio_since_tool_ = false;
+  uint32_t async_wait_ms_ = 0;            // silent turnComplete held while the async answer is awaited
+  bool resumeHandleUsable() const;
   String voice_name_ = "Puck";
   String speech_languages_ = "sv-en";
   String system_prompt_;
