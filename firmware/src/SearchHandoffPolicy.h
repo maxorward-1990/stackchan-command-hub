@@ -28,7 +28,14 @@ inline bool blockRepeatImageSearch(bool chained, bool lastSearchEmpty, bool isIm
   return chained && lastSearchEmpty && isImageSearch;
 }
 constexpr unsigned maxHops = 3;
-inline bool parallelAllowed(Kind kind) { return kind == Kind::Search; }
+// v119: Wikipedia/Commons may also connect in parallel, but only with more internal DMA headroom than Tavily
+// (v99 failed with esp-aes allocation errors when RAM was fragmented; v118 keeps ~31 KB largest block).
+constexpr size_t visualParallelDmaLargest = 24576;
+// Image downloads stay sequential: measured 2026-12-09, a parallel Live TLS slowed the JPEG fetch by ~1 s and
+// ate the whole gain (9.3-10.0 s vs 8.8-9.4 s), while Wikipedia text answers went 7.0 -> 5.6-6.4 s.
+inline bool parallelAllowed(Kind kind, size_t dmaLargest, bool imageDownload = false) {
+  return kind == Kind::Search || (!imageDownload && dmaLargest >= visualParallelDmaLargest);
+}
 enum class Stage { Idle, Queued, Searching, Reconnecting, Answering };
 class Gate {
  public:

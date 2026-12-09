@@ -34,12 +34,12 @@ assert closed.index('parallel_live_ && self_->search_handoff_.stage == SearchHan
 assert 'Personality::get().searchParallelConnect' in dispatch
 assert 'search_handoff_.cancel()' in disconnect and 'heap_caps_free(handoff_packet_)' in disconnect
 assert 'WebResearch::cancel()' in disconnect and 'clearWsQueues(true)' in disconnect
-# v99 (task 14): Wikipedia/Commons go through the same handoff, Live closed first, never parallel.
+# v99 (task 14): Wikipedia/Commons go through the same handoff, Live closed first; v119 parallel only with visualParallelDmaLargest headroom.
 visual = live.split('if (toolName == "lookup_wikipedia"', 1)[1].split('if (toolName == "search_web")', 1)[0]
 assert 'SearchHandoffPolicy::Kind::Visual' in visual and 'InternetVisual::start(' not in visual
 queued = dispatch.split('Stage::Queued) {', 1)[1].split('Stage::Searching) {', 1)[0]
 assert queued.index('disconnect(true, "thinking")') < queued.index('InternetVisual::start(tool')
-assert 'SearchHandoffPolicy::parallelAllowed(kind) &&' in queued and 'dma_largest' in queued
+assert 'SearchHandoffPolicy::parallelAllowed(kind, largestDma, tool == "search_internet_images"' in queued and 'dma_largest' in queued
 assert 'InternetVisual::takeResult(result)' in searching
 assert '[LIVE] dropped while active' in closed
 print('Search preparation, verified TLS, deferred dispatch, reconnect and cancellation wiring passed (hardware unverified)')

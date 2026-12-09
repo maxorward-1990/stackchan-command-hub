@@ -323,8 +323,8 @@ void GeminiLiveProbe::loop() {
     Serial.printf("[SEARCH] phase=live_closed_searching kind=%s hop=%u internal_free=%u internal_largest=%u dma_largest=%u\n",
                   visual ? "visual" : "search", hops, static_cast<unsigned>(freeInt), static_cast<unsigned>(largestInt),
                   static_cast<unsigned>(largestDma));
-    // v97: open the next Live session while Tavily runs instead of after the result (never for Wikipedia/Commons).
-    parallel_live_ = SearchHandoffPolicy::parallelAllowed(kind) &&
+    // v97: open the next Live session while Tavily runs instead of after the result; v119 also Wikipedia/Commons with headroom.
+    parallel_live_ = SearchHandoffPolicy::parallelAllowed(kind, largestDma, tool == "search_internet_images" || tool == "show_internet_image") &&
                      SearchHandoffPolicy::parallelConnect(Personality::get().searchParallelConnect, freeInt, largestInt, largestDma);
     Serial.printf("[SEARCH] parallel_connect=%s\n", parallel_live_ ? "yes" : "no");
     if (parallel_live_ && !connect()) {
