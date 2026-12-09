@@ -13,9 +13,9 @@ assert 'if (voiceLang) generationConfig["speechConfig"]["languageCode"] = voiceL
 assert setup.index('resumeHandleUsable()') < setup.index('setup["contextWindowCompression"]["slidingWindow"]')
 # Handles never cross a handoff (unanswered tool call) and end with the conversation.
 queued = live.split('Stage::Queued) {', 1)[1].split('Stage::Searching) {', 1)[0]
-assert queued.index('resume_handle_ = ""') < queued.index('disconnect(true, "thinking")')
+assert queued.index('resume_handle_[0] = 0') < queued.index('disconnect(true, "thinking")')
 disconnect = live.split('void GeminiLiveProbe::disconnect(', 1)[1].split('search_handoff_.cancel();', 1)[0]
-assert '!strcmp(finalEmotion, "thinking")' in disconnect and 'resume_handle_ = ""' in disconnect
+assert '!strcmp(finalEmotion, "thinking")' in disconnect and 'resume_handle_[0] = 0' in disconnect
 closed = live.split('case WStype_DISCONNECTED: {', 1)[1].split('void GeminiLiveProbe::handleMessage', 1)[0]
 assert closed.index('self_->resume_sent_ && !self_->setup_complete_') < closed.index('self_->mic_ready_for_speech_ = false;')
 assert closed.index('LiveModelPolicy::autoResume(') < closed.index('self_->continuous_conversation_ = false;')

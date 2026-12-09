@@ -11,6 +11,7 @@ void status(JsonDocument& out);
 void update(bool busy);       // fullscreen yields to widget while busy; the timer keeps running
 void leaveFullscreen();       // touch/wake: drop to widget, never stop the timer
 void stop();
+int takeAlarm();             // v118: once per phase change: 0 none, 1 next phase, 2 timer finished
 bool fullscreen();
 bool widgetVisible();
 bool running();

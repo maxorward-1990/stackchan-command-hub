@@ -1,5 +1,6 @@
 #include "TalkTouchPolicy.h"
 #pragma once
+#include "LiveModelPolicy.h"
 #include "ReactionPolicy.h"
 #include <Arduino.h>
 #include <WebSocketsClient.h>
@@ -242,7 +243,7 @@ class GeminiLiveProbe {
   String api_key_storage_;
   String model_ = "models/gemini-3.1-flash-live-preview";
   // v117 (LiveModelPolicy): session resumption handle, async-tool turn guard, resume after a drop.
-  String resume_handle_;
+  char resume_handle_[LiveModelPolicy::handleMax + 1] = {};  // v118: fixed buffer, never a heap block that splits internal RAM
   uint32_t resume_handle_ms_ = 0;
   bool resume_sent_ = false;              // this connection's setup carried a handle
   bool resume_reconnect_pending_ = false; // loop() reconnects with the handle after an unexpected drop

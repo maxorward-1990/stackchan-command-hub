@@ -5,6 +5,33 @@
 #include <time.h>
 
 // Opening a missing file for reading makes the ESP32 VFS log a misleading error.
+// v118: File::readStringUntil reads one byte per VFS call (~0.5 s for the 10 KB dialogue file at every Live
+// setup and search_memory). Read 512-byte blocks and split lines in memory instead.
+class MemoryLineReader {
+ public:
+  explicit MemoryLineReader(File& f) : f_(f) {}
+  bool next(String& line) {
+    line = "";
+    for (;;) {
+      if (pos_ >= len_) {
+        const int got = f_.read(buf_, sizeof(buf_));
+        len_ = got > 0 ? static_cast<size_t>(got) : 0; pos_ = 0;
+        if (!len_) return line.length() > 0;
+      }
+      const uint8_t* start = buf_ + pos_;
+      const uint8_t* nl = static_cast<const uint8_t*>(memchr(start, '\n', len_ - pos_));
+      const size_t n = nl ? static_cast<size_t>(nl - start) : len_ - pos_;
+      line.concat(reinterpret_cast<const char*>(start), n);
+      pos_ += n + (nl ? 1 : 0);
+      if (nl) return true;
+    }
+  }
+ private:
+  File& f_;
+  uint8_t buf_[512];
+  size_t pos_ = 0, len_ = 0;
+};
+
 static File openExisting(fs::FS& fs, const String& path) {
   if (!fs.exists(path)) return File();
   return fs.open(path, FILE_READ);
@@ -133,8 +160,9 @@ bool MemoryStore::recallPrivateMemory(const String& query, String& kind, String&
   q.trim();
   q.toLowerCase();
   bool found = false;
-  while (f.available()) {
-    String line = f.readStringUntil('\n');
+  MemoryLineReader lines_f(f);  // v118: buffered, was byte-by-byte readStringUntil
+  String line;
+  while (lines_f.next(line)) {
     line.trim();
     if (!line.length()) continue;
     JsonDocument doc;
@@ -173,8 +201,9 @@ bool MemoryStore::activeDialogueBounds(String& startTs, String& endTs, String& f
   String after = activeAfterTs();
   File f = openExisting(_fs, dialoguesPath());
   if (!f) return false;
-  while (f.available()) {
-    String line = f.readStringUntil('\n');
+  MemoryLineReader lines_f(f);  // v118: buffered, was byte-by-byte readStringUntil
+  String line;
+  while (lines_f.next(line)) {
     String ts, session, role, text;
     if (!readDialogueLine(line, ts, session, role, text)) continue;
     if (after.length() && ts.length() && ts <= after) continue;
@@ -277,8 +306,9 @@ String MemoryStore::buildActiveDialogueContext(size_t maxChars) {
   String lastSession;
   String lastDate;
   out.reserve(maxChars + 256);
-  while (f.available()) {
-    String line = f.readStringUntil('\n');
+  MemoryLineReader lines_f(f);  // v118: buffered, was byte-by-byte readStringUntil
+  String line;
+  while (lines_f.next(line)) {
     String ts, session, role, text;
     if (!readDialogueLine(line, ts, session, role, text)) continue;
     if (after.length() && ts.length() && ts <= after) continue;
@@ -303,13 +333,18 @@ String MemoryStore::buildActiveDialogueContext(size_t maxChars) {
     out += safeText;
     out += "\n";
     if (out.length() > maxChars) {
-      out = out.substring(out.length() - maxChars);
-      int firstHeader = out.indexOf("[Session ");
-      if (firstHeader > 0) out = out.substring(firstHeader);
-      else {
-        int firstNl = out.indexOf('\n');
-        if (firstNl >= 0 && firstNl + 1 < (int)out.length()) out = out.substring(firstNl + 1);
-      }
+      // v118: keep the newest maxChars, cut at a line start. Cutting at the first "[Session " header (before)
+      // could drop almost everything: on 2026-12-09 the setup context fell from 1911 to 121 characters.
+      static const char kOmitted[] = "[Earlier lines omitted]\n";
+      const size_t keep = maxChars > sizeof(kOmitted) ? maxChars - sizeof(kOmitted) : maxChars;
+      out = out.substring(out.length() - keep);
+      // Compaction merges a whole session's replies into one long line: never drop more than a quarter of
+      // the kept text to reach a line start; cut at a word instead.
+      const int firstNl = out.indexOf('\n');
+      const int firstSpace = out.indexOf(' ');
+      if (firstNl >= 0 && firstNl + 1 < (int)out.length() && static_cast<size_t>(firstNl) <= keep / 4) out = out.substring(firstNl + 1);
+      else if (firstSpace >= 0 && firstSpace + 1 < (int)out.length()) out = out.substring(firstSpace + 1);
+      if (!out.startsWith("[Session ")) out = String(kOmitted) + out;
     }
   }
   f.close();
@@ -440,8 +475,9 @@ String MemoryStore::searchMemory(const String& query, size_t maxResults, size_t 
 
   File f = openExisting(_fs, factsPath());
   if (f) {
-    while (f.available()) {
-      String line = f.readStringUntil('\n');
+    MemoryLineReader lines_f(f);  // v118: buffered, was byte-by-byte readStringUntil
+    String line;
+    while (lines_f.next(line)) {
       line.trim();
       if (!line.length()) continue;
       JsonDocument doc;
@@ -472,8 +508,9 @@ String MemoryStore::searchMemory(const String& query, size_t maxResults, size_t 
 
   f = openExisting(_fs, summariesPath());
   if (f) {
-    while (f.available()) {
-      String line = f.readStringUntil('\n');
+    MemoryLineReader lines_f(f);  // v118: buffered, was byte-by-byte readStringUntil
+    String line;
+    while (lines_f.next(line)) {
       line.trim();
       if (!line.length()) continue;
       JsonDocument doc;
@@ -731,8 +768,9 @@ bool MemoryStore::compactDialoguesFile() {
     curText = "";
   };
 
-  while (in.available()) {
-    String line = in.readStringUntil('\n');
+  MemoryLineReader lines_in(in);  // v118: buffered, was byte-by-byte readStringUntil
+  String line;
+  while (lines_in.next(line)) {
     line.trim();
     if (!line.length()) continue;
 
@@ -886,10 +924,9 @@ size_t MemoryStore::countLines(const String& path) const {
   File f = openExisting(_fs, path);
   if (!f) return 0;
   size_t lines = 0;
-  while (f.available()) {
-    f.readStringUntil('\n');
-    ++lines;
-  }
+  MemoryLineReader reader(f);
+  String line;
+  while (reader.next(line)) ++lines;
   f.close();
   return lines;
 }
@@ -958,8 +995,9 @@ bool MemoryStore::pruneJsonlFieldEquals(const String& path, const char* field, c
   }
 
   size_t removed = 0;
-  while (in.available()) {
-    String line = in.readStringUntil('\n');
+  MemoryLineReader lines_in(in);  // v118: buffered, was byte-by-byte readStringUntil
+  String line;
+  while (lines_in.next(line)) {
     String trimmed = line;
     trimmed.trim();
     bool drop = false;

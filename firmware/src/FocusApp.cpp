@@ -14,6 +14,7 @@ static int sFocusSec = 25 * 60, sBreak = 5, sRounds = 4;
 static uint32_t lastDraw = 0, cueUntil = 0;
 static SaveFn saveFn = nullptr;
 static char summaryBuf[32]{};
+static int alarmPending = 0;  // v118: AlarmCue in main.cpp beeps on phase changes
 constexpr uint32_t kDoneShowMs = 60000, kCueMs = 3000;
 static bool validSaved(JsonVariantConst d) {
   return d["version"].is<int>() && d["version"].as<int>() == 1 && d["focus_min"].is<int>() && d["break_min"].is<int>() && d["rounds"].is<int>() &&
@@ -37,6 +38,7 @@ void attachStore(SaveFn save, LoadFn load) {
   if (deserializeJson(d, buf) || !validSaved(d.as<JsonVariantConst>())) return;
   remember(d.as<JsonVariantConst>()); persisted = true;
 }
+int takeAlarm() { const int a = alarmPending; alarmPending = 0; return a; }
 bool running() { return timer.phase != Phase::Off; }
 bool paused() { return timer.paused; }
 bool fullscreen() { return running() && view == View::Full && !suspended; }
@@ -46,7 +48,10 @@ void leaveFullscreen() { if (view == View::Full) { view = View::Widget; lastDraw
 void togglePause() { if (timer.paused) timer.resume(millis()); else timer.pause(millis()); lastDraw = 0; }
 void update(bool busy) {
   const uint32_t now = millis();
-  if (timer.tick(now)) { cueUntil = now + kCueMs; lastDraw = 0; Serial.printf("Focus: phase %d round %d\n", int(timer.phase), timer.round); }
+  if (timer.tick(now)) {
+    cueUntil = now + kCueMs; lastDraw = 0; Serial.printf("Focus: phase %d round %d\n", int(timer.phase), timer.round);
+    alarmPending = timer.phase == Phase::Done ? 2 : 1;
+  }
   if (timer.phase == Phase::Done && uint32_t(now - timer.doneAt) >= kDoneShowMs) { stop(); return; }
   if (busy && view == View::Full) view = View::Widget;  // voice/menu/camera win the screen; timer continues
   suspended = busy;

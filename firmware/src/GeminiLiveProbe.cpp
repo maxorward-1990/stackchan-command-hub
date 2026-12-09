@@ -147,7 +147,7 @@ bool GeminiLiveProbe::connect() {
 
 void GeminiLiveProbe::disconnect(bool intentional, const char* finalEmotion) {
   // v117: only a continuing conversation ("thinking": tap interrupt) keeps the resumption handle.
-  if (!(finalEmotion && !strcmp(finalEmotion, "thinking"))) { resume_handle_ = ""; resume_handle_ms_ = 0; }
+  if (!(finalEmotion && !strcmp(finalEmotion, "thinking"))) { resume_handle_[0] = 0; resume_handle_ms_ = 0; }
   resume_reconnect_pending_ = false;
   async_wait_ms_ = 0; tool_response_ms_ = 0;
   search_handoff_.cancel();
@@ -226,7 +226,7 @@ void GeminiLiveProbe::disconnect(bool intentional, const char* finalEmotion) {
 }
 
 bool GeminiLiveProbe::resumeHandleUsable() const {
-  return LiveModelPolicy::handleUsable(Personality::get().liveResume, resume_handle_.length(), millis(), resume_handle_ms_);
+  return LiveModelPolicy::handleUsable(Personality::get().liveResume, strlen(resume_handle_), millis(), resume_handle_ms_);
 }
 
 static void showDropNotice() {
@@ -248,7 +248,7 @@ void GeminiLiveProbe::loop() {
     session_turns_ = turns;
     RingLog::note("[LIVE] resume_reconnect started=%d error=%s\n", started ? 1 : 0, last_error_.c_str());
     if (!started) {
-      resume_handle_ = ""; resume_handle_ms_ = 0;
+      resume_handle_[0] = 0; resume_handle_ms_ = 0;
       if (emotion_) emotion_->setEmotion("sleep");
       showDropNotice();
     }
@@ -299,7 +299,7 @@ void GeminiLiveProbe::loop() {
     }
     if (visual && (audioFifoCount() || M5.Speaker.isPlaying(1)))
       Serial.printf("[SEARCH] handoff_drain_timeout queued_ms=%lu\n", static_cast<unsigned long>(queuedAudioSamples() / 24));
-    resume_handle_ = ""; resume_handle_ms_ = 0;  // v117: the next session carries the result as a fresh turn
+    resume_handle_[0] = 0; resume_handle_ms_ = 0;  // v117: the next session carries the result as a fresh turn
     if (visual) {
       // v99 (task 14): Wikipedia/Commons TLS never runs beside Live TLS (esp-aes DMA allocation failed).
       WakeWord::stop();
@@ -569,7 +569,7 @@ void GeminiLiveProbe::sendSetup() {
   resume_sent_ = false;
   if (liveResume) {
     auto resumption = setup["sessionResumption"].to<JsonObject>();
-    if (resumeHandleUsable()) { resumption["handle"] = resume_handle_.c_str(); resume_sent_ = true; }
+    if (resumeHandleUsable()) { resumption["handle"] = static_cast<const char*>(resume_handle_); resume_sent_ = true; }
     setup["contextWindowCompression"]["slidingWindow"].to<JsonObject>();
   }
   // Ask Live API to stream text transcriptions for both sides of the audio
@@ -1448,7 +1448,7 @@ void GeminiLiveProbe::processWsEvent(WStype_t type, uint8_t* payload, size_t len
       free(self_->fragment_buffer_); self_->fragment_buffer_ = nullptr; self_->fragment_size_ = 0;
       if (!self_->intentional_disconnect_) self_->last_error_ = "gemini_connection_closed";
       if (self_->resume_sent_ && !self_->setup_complete_) {  // v117: a refused/expired handle never blocks new sessions
-        self_->resume_handle_ = ""; self_->resume_handle_ms_ = 0;
+        self_->resume_handle_[0] = 0; self_->resume_handle_ms_ = 0;
         RingLog::note("[LIVE] resume rejected; next session starts fresh\n");
       }
       self_->resume_sent_ = false;
@@ -1555,8 +1555,8 @@ void GeminiLiveProbe::handleMessage(uint8_t* payload, size_t length) {
     const char* handle = resumption["newHandle"] | "";
     const size_t len = strlen(handle);
     if ((resumption["resumable"] | false) && len && len <= LiveModelPolicy::handleMax) {
-      if (!resume_handle_.length()) Serial.printf("[LIVE] resume_handle len=%u\n", static_cast<unsigned>(len));
-      resume_handle_ = handle; resume_handle_ms_ = millis();
+      if (!resume_handle_[0]) Serial.printf("[LIVE] resume_handle len=%u\n", static_cast<unsigned>(len));
+      memcpy(resume_handle_, handle, len + 1); resume_handle_ms_ = millis();
     }
     return;
   }

@@ -7,6 +7,8 @@
 #include <esp_partition.h>
 #include "ScreenImage.h"
 #include "DeskApp.h"
+#include "AlarmCue.h"
+#include "AlarmPolicy.h"
 #include "FocusApp.h"
 #include "PomodoroPolicy.h"
 #include "WebResearch.h"
@@ -788,6 +790,20 @@ void loop() {
   DeskApp::update(gemini.isReady() || gemini.isConnecting() || gemini.continuousConversation() || gemini.isRecording() || gemini.canInterrupt() || gemini.toolPending() || AudioDiagnostics::busy() || TouchMenu::active() || CameraStream::active() || WebResearch::busy() || InternetVisual::busy() || SmartHome::busy());
   FocusApp::update(gemini.isReady() || gemini.isConnecting() || gemini.continuousConversation() || gemini.isRecording() || gemini.canInterrupt() || gemini.toolPending() || AudioDiagnostics::busy() || TouchMenu::active() || CameraStream::active() || WebResearch::busy() || InternetVisual::busy() || SmartHome::busy());
   if (appWasFull && !DeskApp::fullscreen() && !FocusApp::fullscreen()) { emotion.forceRedraw(); g_last_human_activity_ms = millis(); }
+  {  // v118: the timer rings when mic/speaker are free; a busy alarm waits up to AlarmPolicy::maxWaitMs
+    static int pendingAlarm = 0;
+    static uint32_t pendingSinceMs = 0;
+    if (const int alarm = FocusApp::takeAlarm()) { pendingAlarm = alarm; pendingSinceMs = millis(); }
+    if (pendingAlarm && !AlarmCue::active()) {
+      if (AlarmPolicy::canPlay(gemini.isRecording(), gemini.isSpeaking() || M5.Speaker.isPlaying(), gemini.isConnecting(),
+                               AudioDiagnostics::busy(), CameraStream::active())) {
+        AlarmCue::start(pendingAlarm == 2); pendingAlarm = 0;
+      } else if (!AlarmPolicy::keepWaiting(millis() - pendingSinceMs)) {
+        Serial.println("[TIMER] alarm skipped (mic/speaker busy for 60 s)"); pendingAlarm = 0;
+      }
+    }
+    AlarmCue::loop();
+  }
   stallMark("desk_focus");
   RobotApps::loop(robotBusy());
   stallMark("apps");
@@ -987,7 +1003,7 @@ void loop() {
     wake_conv_was = busy;
     WakeWordPolicy::Inputs w;
     w.enabled = Personality::get().wakeWord; w.modelReady = WakeWord::available();
-    w.recording = gemini.isRecording(); w.speaking = gemini.isSpeaking() || M5.Speaker.isPlaying();
+    w.recording = gemini.isRecording(); w.speaking = gemini.isSpeaking() || M5.Speaker.isPlaying() || AlarmCue::active();
     w.conversation = busy || gemini.isConnecting(); w.camera = CameraStream::active(); w.menu = TouchMenu::active();
     w.diagnostics = AudioDiagnostics::busy() || servoGestures.active() || M5StackChan.Motion.isMoving() || memoryGuard.pauseWake(guardNow) ||
                     gemini.reactionMotionPending();  // v92: no wake-word start between a goodbye face and its nod (v107: face restore does not wait)

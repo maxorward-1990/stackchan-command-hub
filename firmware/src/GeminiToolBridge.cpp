@@ -78,7 +78,7 @@ String GeminiToolBridge::functionDeclarationsJson() {
 
   auto timerTool = arr.add<JsonObject>();
   timerTool["name"] = "control_timer";
-  timerTool["description"] = "Local countdown timer shown as a widget at the bottom of the robot screen. Use when the user asks to set, stop, pause, resume or check a timer ('sätt en timer på 2 minuter', 'hur lång tid är kvar?'). Works offline. The robot cannot play an alarm sound; never claim it will ring. If the user's whole request was only this timer command (no question or further task), confirm in one short sentence and also call end_session in the same turn so the widget shows at once; if they asked for anything more, keep listening.";
+  timerTool["description"] = "Local countdown timer shown as a widget at the bottom of the robot screen. Use when the user asks to set, stop, pause, resume or check a timer ('sätt en timer på 2 minuter', 'hur lång tid är kvar?'). Works offline. When the countdown ends the robot beeps three short beep groups unless a conversation is running (a touch silences it); the widget also shows it. If the user's whole request was only this timer command (no question or further task), confirm in one short sentence and also call end_session in the same turn so the widget shows at once; if they asked for anything more, keep listening.";
   auto tmParams = timerTool["parameters"].to<JsonObject>();
   tmParams["type"] = "object";
   auto tmProps = tmParams["properties"].to<JsonObject>();
@@ -233,7 +233,7 @@ String GeminiToolBridge::functionDeclarationsJson() {
     auto tool = arr.add<JsonObject>(); tool["name"] = name;
     tool["description"] = String(name) == "lookup_wikipedia"
       ? "Look up a Wikipedia article over HTTPS. Use only when the user explicitly asks for Wikipedia, a lookup or a source; otherwise answer from your own knowledge. Query only the subject, never private details. Returns source excerpts; summarize using show_information when asked to show info. Default Swedish, retry English if needed. Not a general web browser or live news service."
-      : "Search Wikimedia Commons directly for relevant JPEG photos or illustrations from the internet. Returns candidates with descriptions and credits, not displayed yet. English subject queries often work better; select a relevant candidate with show_internet_image. Never substitute a preset image or send private details in queries.";
+      : "Search Wikimedia Commons directly for relevant JPEG photos or illustrations from the internet and show the best-matching one on the screen at once (displayed_image_id). Returns all candidates with descriptions and credits; call show_internet_image only if the displayed one clearly does not fit. English subject queries often work better. Never substitute a preset image or send private details in queries.";
     auto params = tool["parameters"].to<JsonObject>(); params["type"] = "object";
     auto fields = params["properties"].to<JsonObject>(); fields["query"]["type"] = "string";
     params["required"].add("query");

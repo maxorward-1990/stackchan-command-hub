@@ -145,6 +145,18 @@ static bool perform(const String& name, JsonVariantConst args, JsonDocument& res
       response["message"] = "No images found. Do not repeat this search. Tell the user briefly and suggest asking for just the name of the place or thing (words like daytime, evening or photo rarely match).";
       return false;
     }
+    // v118: download the best-matching candidate in this same worker run, so the picture appears without a
+    // second Live close + reconnect (Eiffel test 2026-12-09: 12.8 s to first sound with two handoffs).
+    std::vector<std::string> titles;
+    for (size_t i = 0; i < count; ++i) titles.push_back(std::string((const char*)(cache[i]["title"] | "")));
+    const size_t best = InternetPolicy::bestImage(titles, std::string(query.c_str()));
+    uint8_t* bytes = nullptr; size_t size = 0; String showError;
+    if (fetch(String(cache[best]["url"] | ""), true, bytes, size, showError)) {
+      preparedJpeg = bytes; preparedSize = size;  // drawn by takeResult on the main task
+      response["displayed_image_id"] = best;
+    } else {
+      response["display_error"] = showError;
+    }
     response["message"] = "Choose a relevant image_id and call show_internet_image. Results may be unrelated; refine query (English often works better). JPEG photos or illustrations only, no generation. Do not claim visual inspection of an image based only on its description.";
     return count > 0;
   }
@@ -215,8 +227,15 @@ bool takeResult(String& result) {
   if (jpeg) {
     bool ok = ScreenImage::showJpeg(jpeg, size); free(jpeg);
     JsonDocument response(&psramJson); deserializeJson(response, result);
-    response["ok"] = ok; response["displayed"] = ok;
-    response["message"] = ok ? "Internet image displayed for 20 seconds. Credit Wikimedia Commons and its creator/license; do not claim it is a photo if it is an illustration." : "jpeg_decode_failed";
+    if (!response["displayed_image_id"].isNull()) {  // v118: search result with its best image already shown
+      response["displayed"] = ok;
+      response["message"] = ok
+        ? "The candidate with displayed_image_id is already shown on the screen for 20 seconds. If it clearly fits the request, do not call show_internet_image; just say what is shown and credit Wikimedia Commons and its creator/license (do not call an illustration a photo). Only if it clearly does not fit, call show_internet_image with a better image_id."
+        : "The automatic display failed (jpeg_decode_failed). Choose a relevant image_id and call show_internet_image.";
+    } else {
+      response["ok"] = ok; response["displayed"] = ok;
+      response["message"] = ok ? "Internet image displayed for 20 seconds. Credit Wikimedia Commons and its creator/license; do not claim it is a photo if it is an illustration." : "jpeg_decode_failed";
+    }
     result = ""; serializeJson(response, result);
   }
   return true;
