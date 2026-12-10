@@ -24,7 +24,7 @@ int main() {
   assert(!parallelConnect(false, 200000, 100000, 100000));
   assert(!parallelConnect(true, 39999, 30000, 30000) && !parallelConnect(true, 90000, 11999, 30000));
   assert(!parallelConnect(true, 90000, 30000, 16383));  // v99: esp-aes DMA headroom
-  assert(parallelAllowed(Kind::Search, 0) && !parallelAllowed(Kind::Visual, 24575) && parallelAllowed(Kind::Visual, 24576));
+  assert(parallelAllowed(Kind::Search, 0) && !parallelAllowed(Kind::Visual, 20479) && parallelAllowed(Kind::Visual, 20480) && parallelAllowed(Kind::Visual, 23540));
   assert(!parallelAllowed(Kind::Visual, 100000, true) && parallelAllowed(Kind::Search, 0, true));
   // v99 visual handoff: chains up to maxHops, search never repeats, cancel resets.
   g.cancel();

@@ -30,7 +30,9 @@ inline bool blockRepeatImageSearch(bool chained, bool lastSearchEmpty, bool isIm
 constexpr unsigned maxHops = 3;
 // v119: Wikipedia/Commons may also connect in parallel, but only with more internal DMA headroom than Tavily
 // (v99 failed with esp-aes allocation errors when RAM was fragmented; v118 keeps ~31 KB largest block).
-constexpr size_t visualParallelDmaLargest = 24576;
+// 20 KB, not 24 KB: with a microWakeWord model loaded the largest block is ~23.5 KB, and Tavily already runs
+// in parallel at 16-20 KB without esp-aes failures.
+constexpr size_t visualParallelDmaLargest = 20480;
 // Image downloads stay sequential: measured 2026-12-09, a parallel Live TLS slowed the JPEG fetch by ~1 s and
 // ate the whole gain (9.3-10.0 s vs 8.8-9.4 s), while Wikipedia text answers went 7.0 -> 5.6-6.4 s.
 inline bool parallelAllowed(Kind kind, size_t dmaLargest, bool imageDownload = false) {
