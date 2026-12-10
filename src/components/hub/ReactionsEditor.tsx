@@ -27,20 +27,25 @@ export function useRobotReactions() {
   const [table, setTable] = useState<ReactionTable>(EMPTY_REACTIONS());
   const [loaded, setLoaded] = useState<boolean | null>(null); // null = not read, false = firmware without reactions
   const [v102, setV102] = useState(false); // firmware with follow-up, yes/no and timing
+  /** Reads the robot's table again (after a profile switch or to undo edits). */
+  const reload = () => robot.reactions()
+    .then((r) => { setTable(normalizeReactions(r.reactions)); setV102(supportsTiming(r.reactions)); setLoaded(true); })
+    .catch(() => setLoaded(false));
   useEffect(() => {
     if (!connected) { setLoaded(null); return; }
-    robot.reactions().then((r) => { setTable(normalizeReactions(r.reactions)); setV102(supportsTiming(r.reactions)); setLoaded(true); }).catch(() => setLoaded(false));
-  }, [connected]);
+    void reload();
+  }, [connected]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Sends a table; throws with a Swedish message on rejection. */
   const send = async (t: ReactionTable) => {
     const r = await robot.saveReactions(reactionsForRobot(t, v102));
     if (!r.ok) throw new Error(ERRORS[r.error ?? ""] ?? r.error ?? "Roboten kunde inte spara reaktionerna");
     setTable(normalizeReactions(r.reactions));
   };
-  return { table, setTable, loaded, v102, send };
+  return { table, setTable, loaded, v102, send, reload };
 }
 
-export function ReactionsEditor({ state }: { state: RobotReactions }) {
+/** `embedded`: part of the Personlighet page, saved by its save bar (no own send button). */
+export function ReactionsEditor({ state, embedded = false }: { state: RobotReactions; embedded?: boolean }) {
   const { table, setTable, loaded, v102 } = state;
   const set = (e: ReactionEvent, patch: Partial<Reaction>) =>
     setTable((t) => {
@@ -58,7 +63,7 @@ export function ReactionsEditor({ state }: { state: RobotReactions }) {
     <CardHeader><CardTitle className="text-base">Reaktioner i samtal</CardTitle>
       <CardDescription>{loaded === false
         ? "Kräver firmware v92."
-        : "Om något händer i samtalet, så visar roboten en min och/eller gör en rörelse. En min ligger kvar tills nästa min. Rörelser sker bara när mikrofonen är av, aldrig i appar. Gäller direkt, ingen omstart."}
+        : "Om något händer i samtalet, så visar roboten en min och/eller gör en rörelse. Det gör mycket för hur levande personligheten känns. En min ligger kvar tills nästa min; rörelser sker bara när mikrofonen är av."}
         {loaded && !v102 && " Följdfråga, ja/nej-svar och tidpunkt kräver firmware v102."}</CardDescription></CardHeader>
     <CardContent className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="space-y-3">
@@ -94,7 +99,7 @@ export function ReactionsEditor({ state }: { state: RobotReactions }) {
           ))}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button disabled={!loaded} onClick={() => void save()}><Save />Skicka till roboten</Button>
+          {!embedded && <Button disabled={!loaded} onClick={() => void save()}><Save />Skicka till roboten</Button>}
           {v102 && <Button variant="outline" disabled={!loaded} onClick={() => setTable(NOD_THINK_ANSWER())}><Wand2 />Mall: nicka, tänk, svara glad</Button>}
           <Button variant="outline" disabled={!loaded} onClick={() => setTable(STANDARD_REACTIONS())}><Wand2 />Mall: Standard</Button>
           <Button variant="outline" disabled={!loaded} onClick={() => setTable(EMPTY_REACTIONS())}><Eraser />Neutral</Button>

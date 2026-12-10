@@ -36,7 +36,7 @@ export function WakeModels({ model, cutoff, disabled, onModel, onCutoff }: {
       await uploadWakeModel(w, robot.wakePost, (d, t) => setProgress(`Skickar ${w.name} ${d}/${t}`));
       await refresh();
       onModel(w.name);
-      toast.success(`${w.word || w.name} finns nu på roboten och är vald. Spara profilen så följer den med profilen.`);
+      toast.success(`${w.word || w.name} finns nu på roboten och är vald. Spara så följer den med personligheten.`);
     } catch (e) { toast.error((e as Error).message); } finally { setProgress(""); }
   };
   const remove = async (name: string) => {
@@ -55,7 +55,7 @@ export function WakeModels({ model, cutoff, disabled, onModel, onCutoff }: {
   const chosen = list.models.find((m) => m.name === model);
   return <div className="space-y-3 py-4">
     <div className="grid gap-4 sm:grid-cols-2">
-      <div className="space-y-2"><Label htmlFor="wake-model">Väckningsord för profilen</Label>
+      <div className="space-y-2"><Label htmlFor="wake-model">Väckningsord</Label>
         <Select disabled={busy} value={model || BUILT_IN} onValueChange={(v) => onModel(v === BUILT_IN ? "" : v)}>
           <SelectTrigger id="wake-model"><SelectValue /></SelectTrigger><SelectContent>
             <SelectItem value={BUILT_IN}>Hi Stack Chan (inbyggt)</SelectItem>
@@ -78,6 +78,6 @@ export function WakeModels({ model, cutoff, disabled, onModel, onCutoff }: {
       {chosen && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void remove(chosen.name)}><Trash2 />Ta bort {chosen.name} från roboten</Button>}
       <span className="text-xs text-muted-foreground">{progress}</span>
     </div>
-    <p className="text-xs text-muted-foreground">Ordet hör till profilen: tryck "Uppdatera profilen" (eller "Spara på roboten" för bara nu), så byts det när du byter profil. En modell känner bara igen frasen den tränats på. Kräver att väckningsordet är påslaget ovan.</p>
+    <p className="text-xs text-muted-foreground">Ordet hör till den här personligheten och byts när du byter personlighet. En modell känner bara igen frasen den tränats på. Att lyssna efter väckningsord slås på eller av under Robotinställningar.</p>
   </div>;
 }

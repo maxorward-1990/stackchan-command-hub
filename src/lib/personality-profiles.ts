@@ -28,6 +28,8 @@ export type Profile = { id: string; name: string; system: string; persona: strin
 const BASE_SV = "Svara på samma språk som användaren just talade, svenska eller engelska. När du talar svenska: använd ren, naturlig rikssvenska med neutralt uttal, utan norska eller danska ord och utan regional dialekt.";
 const OLD_BASE_SV = "Tala uteslutande på ren, naturlig svenska. Blanda aldrig in norska eller danska ord eller uttal. Använd neutral rikssvenska (standardsvenska) med neutralt uttal, utan regional dialekt eller brytning som småländska, skånska eller norrländska.";
 /** Replaces the old forced-Swedish sentence in saved profiles and in the prompt read back from the robot. */
+/** The language rule every new personality starts with. */
+export const BASE_INSTRUCTIONS = BASE_SV;
 export const migrateLanguagePrompt = (text: string) => text.split(OLD_BASE_SV).join(BASE_SV);
 /**
  * Task 20 (owner 2026-12-03): the conversation rules that were tried on the robot via USB on 2026-12-01
