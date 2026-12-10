@@ -132,11 +132,11 @@ describe("Personlighet page", () => {
     const { rerender } = render(<PersonalityPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Ta bort Forskare" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Ta bort Forskare" })).toBeNull());
-    expect(fake.stored.research).toBeTruthy();
+    expect(fake.stored["research"]).toBeTruthy();
     fake.connected = true;
     rerender(<PersonalityPage />);
     await waitFor(() => expect(fake.calls).toContain("profiles:delete:research"), { timeout: 4000 });
-    expect(fake.stored.research).toBeUndefined();
+    expect(fake.stored["research"]).toBeUndefined();
     await waitFor(() => expect(within(header()).getByText("Lekfull kompis")).toBeTruthy());
     expect(screen.queryAllByText("Forskare")).toHaveLength(0);
   });
