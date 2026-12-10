@@ -9,7 +9,7 @@ import { pairWakeFiles, uploadWakeModel, wakeModelLabel, type WakeModelList } fr
 import { useRobotConnection } from "./RobotConnection";
 
 const BUILT_IN = "__builtin__";
-const CUTOFFS = [[0, "Från modellen"], [800, "0,80 – känsligast"], [900, "0,90"], [950, "0,95"], [970, "0,97"], [985, "0,985 – striktast"]] as const;
+const CUTOFFS = [[0, "Från modellen"], [800, "0,80 – känsligast"], [900, "0,90"], [950, "0,95"], [970, "0,97"], [980, "0,98"], [985, "0,985 – striktast"]] as const;
 
 /**
  * Task 28 (firmware v112): which phrase wakes the robot. The choice belongs to the profile (saved with

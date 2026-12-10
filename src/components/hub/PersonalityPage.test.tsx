@@ -85,8 +85,10 @@ describe("Personlighet page", () => {
     render(<PersonalityPage />);
     await waitFor(() => expect(within(header()).getByText("Lekfull kompis")).toBeTruthy());
     const card = screen.getAllByText("Forskare")[0]!.closest("div.group") as HTMLElement;
-    fireEvent.click(within(card).getByRole("button", { name: "Byt till" }));
-    await waitFor(() => expect(within(header()).getByText("Forskare")).toBeTruthy());
+    const switchButton = within(card).getByRole("button", { name: "Byt till" });
+    await waitFor(() => expect(switchButton).not.toBeDisabled());  // disabled while the first sync with the robot runs
+    fireEvent.click(switchButton);
+    await waitFor(() => expect(within(header()).getByText("Forskare")).toBeTruthy(), { timeout: 4000 });
     expect(fake.calls).toContain("profiles:apply:research");
     await waitFor(() => expect((screen.getByLabelText("Personlighet och ton") as HTMLTextAreaElement).value).toBe("Saklig och källkritisk."));
     expect(screen.queryByText(/Osparade/)).toBeNull();
