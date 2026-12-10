@@ -157,6 +157,7 @@ export function PersonalityPage() {
     if (blank && !confirmDiscard()) return;
     const pr: Profile = { ...snapshot(), id: crypto.randomUUID(), name: newName, ...(blank ? { system: BASE_INSTRUCTIONS, persona: "" } : {}), updated: Date.now() };
     if (!connected || !lib.robotList) { lib.store([...lib.profiles, pr]); choose(pr); setRebase(true); toast.success(`${newName} skapad – beskriv den nedan och spara.`); return; }
+    if (lib.full(pr)) { toast.error(`Roboten rymmer högst ${lib.robotList.max} personligheter. Ta bort någon först.`); return; }
     connection.requestConnection(async () => {
       lib.setBusy(true);
       try {

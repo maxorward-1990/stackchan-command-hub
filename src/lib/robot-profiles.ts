@@ -60,7 +60,7 @@ export async function uploadProfile(p: Profile, post: ProfilesPost, onRobot?: Ro
   const parts = jsonChunks(profileJson(p));
   const total = parts.length + uploads.reduce((n, k) => n + chunks(faces[k] as string).length, 0) + removals.length;
   let done = 0;
-  const check = (r: RobotReply) => { if (r.ok === false) throw new Error(`Roboten svarade ${String(r.error ?? "fel")} för ${p.name}`); };
+  const check = (r: RobotReply) => { if (r.ok === false) throw new Error(robotRefusal(r.error, p.name)); };
   for (const c of parts) { check(await post({ action: "put", id, ...c })); onProgress?.(++done, total); }
   for (const k of uploads) {
     const b64 = faces[k] as string, size = decodedLength(b64);
@@ -121,10 +121,14 @@ export const facesMatch = (faces: ProfileFaces | undefined, onRobot: RobotProfil
   FACE_KEYS.every((k) => (faces?.[k] ? decodedLength(faces[k] as string) : undefined) === onRobot?.[k]);
 export type SyncDecision = "same" | "pull" | "push" | "conflict";
 export function syncDecision(local: Profile, onRobot: Profile, robotFaces?: RobotProfileEntry["faces"]): SyncDecision {
-  if (sameProfileText(local, onRobot) && facesMatch(local.faces, robotFaces)) return "same";
+  // A robot copy stored before the wake keys (task 28) looks the same here, but the robot keeps the previous
+  // profile's phrase when it applies it (stress test 2026-12-10: Michael after "Hej du" stayed on "Hej du").
+  if (sameProfileText(local, onRobot) && facesMatch(local.faces, robotFaces)) return lacksWakeKeys(onRobot) ? "push" : "same";
   const l = local.updated ?? 0, r = onRobot.updated ?? 0;
   return l > r ? "push" : r > l ? "pull" : "conflict";
 }
+/** A stored look without the wake phrase: the robot would keep whatever phrase the previous profile set. */
+export const lacksWakeKeys = (p: Profile) => !!p.look && (p.look.wake_model === undefined || p.look.wake_cutoff_milli === undefined);
 /** Swedish names of the parts that differ, for the conflict question. */
 export function differingParts(a: Profile, b: Profile, robotFaces?: RobotProfileEntry["faces"]): string[] {
   const j = (x: unknown) => JSON.stringify(x ?? null);
@@ -152,5 +156,24 @@ export async function pullProfile(local: Profile, onRobot: Profile, entry: Robot
 export const notOnRobot = (local: Profile[], list: RobotProfileList | null) =>
   !list ? [] : local.filter((p) => !list.profiles.some((r) => r.id === robotProfileId(p.id)));
 /** Robot profiles this browser lacks (by id). */
+/** The robot's refusal in plain Swedish (stress test 2026-12-10: "too_many_profiles" reached the owner as is). */
+export function robotRefusal(error: unknown, name: string): string {
+  if (error === "too_many_profiles") return `${name} får inte plats: roboten rymmer högst ${ROBOT_PROFILE_MAX} personligheter. Ta bort någon först.`;
+  if (error === "storage_full" || error === "storage_write_failed") return `${name} kunde inte sparas: robotens minne är fullt.`;
+  return `Roboten svarade ${String(error ?? "fel")} för ${name}`;
+}
+/** True when the robot cannot take `p` as a new personality (it is not there yet and all places are used). */
+export const robotFull = (p: Profile, list: RobotProfileList | null) =>
+  !!list && list.profiles.length >= (list.max || ROBOT_PROFILE_MAX) && !list.profiles.some((r) => r.id === robotProfileId(p.id));
+/**
+ * Personalities removed in the browser while the robot was away (stress test 2026-12-10: the next sync fetched them
+ * back). `remove` = robot copies to delete now; the robot's active one is kept (it was chosen there since) and
+ * `keep` = ids still waiting for a robot that has them.
+ */
+export function pendingDeletes(deleted: string[], list: RobotProfileList) {
+  const remove = list.profiles.filter((r) => deleted.includes(r.id) && r.id !== list.active);
+  const keep = deleted.filter((id) => !list.profiles.some((r) => r.id === id));
+  return { remove, keep };
+}
 export const notInBrowser = (local: Profile[], list: RobotProfileList | null) =>
   !list ? [] : list.profiles.filter((r) => !local.some((p) => robotProfileId(p.id) === r.id));

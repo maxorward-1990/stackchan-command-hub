@@ -5,13 +5,14 @@ import { DEFAULT_PROFILES, SHORT_ANSWERS_FLAG } from "@/lib/personality-profiles
 /** A fake robot that keeps personalities like firmware v109+ (list, get, put, apply) and personality settings. */
 const fake = vi.hoisted(() => ({
   active: "buddy",
+  connected: true,
   stored: {} as Record<string, string>,
   personality: {} as Record<string, unknown>,
   calls: [] as string[],
 }));
 
 vi.mock("./RobotConnection", () => ({
-  useRobotConnection: () => ({ connected: true, requestConnection: (fn?: () => void) => fn?.() }),
+  useRobotConnection: () => ({ connected: fake.connected, requestConnection: (fn?: () => void) => fn?.() }),
 }));
 vi.mock("@/lib/gemini-robot", async (orig) => {
   const real = await orig<typeof import("@/lib/gemini-robot")>();
@@ -31,6 +32,7 @@ vi.mock("@/lib/gemini-robot", async (orig) => {
         fake.calls.push(`profiles:${String(b.action)}:${String(b.id)}`);
         if (b.action === "get") return { ok: true, json: fake.stored[String(b.id)] };
         if (b.action === "apply") { fake.active = String(b.id); const p = profile(); fake.personality.wake_model = p.look?.wake_model ?? ""; return list(); }
+        if (b.action === "delete") { delete fake.stored[String(b.id)]; return list(); }
         if (b.action === "put") { if (typeof b.data === "string" && b.offset === 0) fake.stored[String(b.id)] = atob(String(b.data)); return { ok: true, complete: true }; }
         return { ok: true };
       },
@@ -52,7 +54,7 @@ globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {
 beforeEach(() => {
   localStorage.clear();
   localStorage.setItem(SHORT_ANSWERS_FLAG, "1");
-  fake.active = "buddy"; fake.calls = [];
+  fake.active = "buddy"; fake.calls = []; fake.connected = true;
   fake.stored = Object.fromEntries(DEFAULT_PROFILES.map((p) => [p.id, JSON.stringify({ ...p })]));
   fake.personality = { sleep_after_s: 45, screen_off_after_s: 30, sleep_face: true, awake_brightness: 127, sleep_brightness: 40, subtitles: false,
     listen_cue: true, touch_menu: true, nod_on_start: false, status_text: true, listening_waves: true, eyebrows: true, cheeks: true,
@@ -105,5 +107,37 @@ describe("Personlighet page", () => {
     expect(fake.calls).toContain("savePersonality");
     expect(fake.calls.some((c) => c.startsWith("profiles:put"))).toBe(false);
     expect(fake.personality.touch_menu).toBe(false);
+  });
+
+  it("refuses a new personality when the robot already has twelve", async () => {
+    for (let i = 0; fake.stored && Object.keys(fake.stored).length < 12; i++) fake.stored[`extra${i}`] = JSON.stringify({ id: `extra${i}`, name: `Extra ${i}`, system: "", persona: "" });
+    render(<PersonalityPage />);
+    await waitFor(() => expect(within(header()).getByText("Lekfull kompis")).toBeTruthy());
+    const add = screen.getByRole("button", { name: /Ny personlighet/ });
+    await waitFor(() => expect(screen.getAllByText("Extra 0").length).toBeGreaterThan(0));
+    fireEvent.click(add);
+    fireEvent.change(document.getElementById("new-profile")!, { target: { value: "Kvällsläge" } });
+    const create = screen.getByRole("button", { name: "Skapa och byt till" });
+    await waitFor(() => expect(create).not.toBeDisabled());
+    fireEvent.click(create);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fake.calls.some((c) => c.startsWith("profiles:put"))).toBe(false);
+    expect(Object.keys(fake.stored)).toHaveLength(12);
+    expect(localStorage.getItem("sc.profiles") ?? "").not.toMatch(/Kvällsläge/);
+  });
+
+  it("removes on the robot what was deleted while it was away", async () => {
+    fake.connected = false;
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { rerender } = render(<PersonalityPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Ta bort Forskare" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Ta bort Forskare" })).toBeNull());
+    expect(fake.stored.research).toBeTruthy();
+    fake.connected = true;
+    rerender(<PersonalityPage />);
+    await waitFor(() => expect(fake.calls).toContain("profiles:delete:research"), { timeout: 4000 });
+    expect(fake.stored.research).toBeUndefined();
+    await waitFor(() => expect(within(header()).getByText("Lekfull kompis")).toBeTruthy());
+    expect(screen.queryAllByText("Forskare")).toHaveLength(0);
   });
 });

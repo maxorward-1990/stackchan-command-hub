@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { differingParts, downloadProfile, facesMatch, jsonChunks, pullProfile, readRobotProfile, sameProfileText, syncDecision, notInBrowser, notOnRobot, profileJson, profileProblem, robotProfileId, uploadProfile, type RobotProfileList } from "./robot-profiles";
+import { differingParts, downloadProfile, facesMatch, jsonChunks, pendingDeletes, pullProfile, robotFull, robotRefusal, readRobotProfile, sameProfileText, syncDecision, notInBrowser, notOnRobot, profileJson, profileProblem, robotProfileId, uploadProfile, type RobotProfileList } from "./robot-profiles";
 import { normalizeProfiles, type Profile } from "./personality-profiles";
 
 const jpeg = (n: number) => btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, ...new Array(n - 6).fill(7), 0xff, 0xd9));
@@ -45,7 +45,7 @@ describe("v109 robot profiles", () => {
     await uploadProfile(michael, post);
     expect(sent.map((b) => b["action"])).toEqual(["put", "face", "face"]);
     expect(sent[2]!["offset"]).toBe(3072);
-    await expect(uploadProfile(michael, async () => ({ ok: false, error: "too_many_profiles" }))).rejects.toThrow(/too_many_profiles/);
+    await expect(uploadProfile(michael, async () => ({ ok: false, error: "too_many_profiles" }))).rejects.toThrow(/högst 12 personligheter/);
   });
   it("downloads a profile with its pictures", async () => {
     const pic = jpeg(5000);
@@ -93,6 +93,10 @@ describe("v109 robot profiles", () => {
       expect(syncDecision(base, robotCopy, sizes)).toBe("conflict");
       expect(syncDecision({ ...base, updated: 3 }, { ...robotCopy, updated: 3 }, sizes)).toBe("conflict");
       expect(syncDecision(base, { ...base }, {})).toBe("conflict");
+      // A robot copy whose look predates the wake keys is rewritten, otherwise it keeps the last profile's phrase.
+      const look = { subtitles: false };
+      expect(syncDecision({ ...base, look }, { ...base, look }, sizes)).toBe("push");
+      expect(syncDecision({ ...base, look }, { ...base, look: { ...look, wake_model: "", wake_cutoff_milli: 0 } }, sizes)).toBe("same");
       expect(differingParts(base, robotCopy, sizes)).toEqual(["instruktioner"]);
       expect(differingParts(base, { ...base, persona: "Lugn", name: "Mike" }, {})).toEqual(["namn", "personlighet", "ansiktsbilder"]);
     });
@@ -117,6 +121,25 @@ describe("v109 robot profiles", () => {
       expect(fetched.faces?.happy).toBe(pic);
       expect(actions.filter((a) => a === "face_get").length).toBe(2);
       expect(await readRobotProfile(entry, async () => ({ ok: true, json: "[1" }))).toBeNull();
+    });
+  });
+  describe("stress test 2026-12-10", () => {
+    const entry = (id: string) => ({ id, name: id.toUpperCase(), faces: {} });
+    const list = (ids: string[], active: string | null = null): RobotProfileList => ({ ok: true, storage: "sd", active, max: 12, profiles: ids.map(entry) });
+    const p = (id: string): Profile => ({ id, name: id, system: "", persona: "" });
+    it("says in Swedish when the robot is full", () => {
+      expect(robotRefusal("too_many_profiles", "Kväll")).toMatch(/högst 12 personligheter/);
+      expect(robotRefusal("storage_full", "Kväll")).toMatch(/minne är fullt/);
+      expect(robotRefusal("invalid_name", "Kväll")).toBe("Roboten svarade invalid_name för Kväll");
+      const twelve = list(Array.from({ length: 12 }, (_, i) => `p${i}`));
+      expect(robotFull(p("ny"), twelve)).toBe(true);
+      expect(robotFull(p("p3"), twelve)).toBe(false);  // an update of one it has
+      expect(robotFull(p("ny"), list(["a"]))).toBe(false);
+      expect(robotFull(p("ny"), null)).toBe(false);
+    });
+    it("deletes on the robot what was removed offline, except its active one", () => {
+      expect(pendingDeletes(["a", "b", "gone"], list(["a", "b", "c"], "b"))).toEqual({ remove: [entry("a")], keep: ["gone"] });
+      expect(pendingDeletes([], list(["a"]))).toEqual({ remove: [], keep: [] });
     });
   });
 });

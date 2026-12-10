@@ -8,7 +8,7 @@ import { useLocal } from "@/lib/use-local";
 import { robot } from "@/lib/gemini-robot";
 import { IS_PREVIEW, readPreviewStored, readStored, writeStored } from "@/lib/app-storage";
 import { DEFAULT_PROFILES, SHORT_ANSWERS_FLAG, shortAnswersForDefaults, normalizeProfiles, profilesMissingFrom, type Profile } from "@/lib/personality-profiles";
-import { differingParts, downloadProfile, notInBrowser, notOnRobot, pullProfile, readRobotProfile, robotProfileId, syncDecision, uploadProfile, type RobotProfileEntry, type RobotProfileList } from "@/lib/robot-profiles";
+import { differingParts, downloadProfile, notInBrowser, notOnRobot, pendingDeletes, pullProfile, readRobotProfile, robotFull, robotProfileId, syncDecision, uploadProfile, type RobotProfileEntry, type RobotProfileList } from "@/lib/robot-profiles";
 import { activeProfile, characterSummary, wakePhrase } from "@/lib/personality-page";
 import { useRobotConnection } from "./RobotConnection";
 
@@ -23,6 +23,8 @@ export type ProfileLibrary = ReturnType<typeof useProfileLibrary>;
 export function useProfileLibrary({ onPulled }: { onPulled: (p: Profile) => void }) {
   const connection = useRobotConnection();
   const [stored, setStored] = useLocal<Profile[]>("sc.profiles", DEFAULT_PROFILES);
+  /** Robot ids of personalities removed here while the robot could not be told (deleted at the next sync). */
+  const [deleted, setDeleted] = useLocal<string[]>("sc.profiles.deleted", []);
   const profiles = normalizeProfiles(stored);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
@@ -88,6 +90,15 @@ export function useProfileLibrary({ onPulled }: { onPulled: (p: Profile) => void
     try {
       let next = profiles;
       const pushes: Profile[] = [], pulled: Profile[] = [], found: Conflict[] = [];
+      if (deleted.length) {
+        const { remove: gone, keep } = pendingDeletes(deleted, list);
+        for (const r of gone) { setProgress(`Tar bort ${r.name} från roboten`); await post({ action: "delete", id: r.id }); }
+        setDeleted(keep);
+        if (gone.length) {
+          list = (await refreshRobot()) ?? list;
+          toast.success(`Borttagen från roboten också: ${gone.map((r) => r.name).join(", ")}`);
+        }
+      }
       for (const r of notInBrowser(next, list)) {
         setProgress(`Hämtar ${r.name} från roboten`);
         const p = await downloadProfile(r, post);
@@ -145,9 +156,11 @@ export function useProfileLibrary({ onPulled }: { onPulled: (p: Profile) => void
   };
   const remove = async (p: Profile) => {
     store(profiles.filter((x) => x.id !== p.id));
+    const later = () => setDeleted([...deleted.filter((id) => id !== robotProfileId(p.id)), robotProfileId(p.id)]);
+    if (!robotList) { later(); return; }  // not connected (or not read yet): the next sync removes the robot's copy
     if (!onRobot(p)) return;
     try { await post({ action: "delete", id: robotProfileId(p.id) }); await refreshRobot(); }
-    catch (e) { toast.error(`${p.name} finns kvar på roboten: ${(e as Error).message}`); }
+    catch (e) { later(); toast.error(`${p.name} finns kvar på roboten: ${(e as Error).message}`); }
   };
   /** Main hub only: personalities saved in the preview hub (separate storage) that are not here yet. */
   const fromPreview = (() => {
@@ -160,8 +173,10 @@ export function useProfileLibrary({ onPulled }: { onPulled: (p: Profile) => void
     toRobot(notOnRobot(profiles, robotList)).then(() => toast.success("Personligheterna sparade på roboten"))
       .catch((e) => toast.error((e as Error).message)).finally(() => { setBusy(false); setProgress(""); });
   };
+  /** True when the robot has no place left for `p` (12 personalities, `p` not among them). */
+  const full = (p: Profile) => robotFull(p, robotList);
   return { profiles, robotList, listRead, active, busy, setBusy, progress, setProgress, conflicts, fromPreview,
-    store, save, apply, remove, resolve, pushMissing, refreshRobot };
+    store, save, apply, remove, resolve, pushMissing, refreshRobot, full };
 }
 
 /** The cards at the top: who the robot is now, switch with one click, create a new one. */
