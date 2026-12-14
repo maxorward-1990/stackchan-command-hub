@@ -22,6 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
+  { id: "v121", experimental: true, version: "custom-v121", file: "/firmware/v121-app.bin", md5: "c58d8406f5d58f9a71eabcfca1280857", size: 3536944, kind: "app", date: "2026-12-14",
+    parts: [
+      { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
+      { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
+    ],
+    notes: ["Väckordet skriver orsaken i robotloggen om det hålls avstängt över en minut utan normal anledning", "snabbare tilt-reaktion så mikrofonen öppnar tidigare efter svaret", "Byggd av GitHub från commit fdbecd2", "v112 är fortfarande rekommenderad tills v121 testats på roboten"] },
   { id: "v120", experimental: true, version: "custom-v120", file: "/firmware/v120-app.bin", md5: "a06db72836e20f8086f60624b819b437", size: 3536080, kind: "app", date: "2026-12-14",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
