@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RELEASES, OFFERED, flashPlan, addHistory, LATEST, RESTORE, WAKE_MODEL_MAX, LITTLEFS_ADDRESS } from "./firmware-releases";
+import { RELEASES, OFFERED, flashPlan, addHistory, LATEST, RESTORE, WAKE_MODEL_MAX, LITTLEFS_ADDRESS, RECOMMENDED_ID } from "./firmware-releases";
 
 describe("flash safety", () => {
   it("app updates always go to 0x10000", () => {
@@ -12,10 +12,17 @@ describe("flash safety", () => {
   it("never erases flash (keeps Wi-Fi, key and prompts)", () => {
     for (const r of RELEASES) expect(flashPlan(r).eraseAll).toBe(false);
   });
-  it("v112 is the recommendation (wake word per profile, verified by the owner 2026-12-07; v103 stays the baseline)", () => {
-    expect(LATEST.id).toBe("v112");
-    expect(LATEST.md5).toBe("09cff7ded2bf0991a436b036a0d21638");
+  // The recommendation moves with every owner-verified release (release-firmware.yml --recommend); a fixed id here
+  // made every recommendation fail its own tests (v120 and v122 on 2026-12-14).
+  it("the recommendation is a verified, non-experimental app image", () => {
+    expect(LATEST.id).toBe(RECOMMENDED_ID);
+    expect(LATEST.kind).toBe("app");
+    expect(LATEST.md5).toMatch(/^[0-9a-f]{32}$/);
     expect(LATEST.experimental).toBeFalsy();
+    expect(flashPlan(LATEST).address).toBe(0x10000);
+  });
+  it("v112 keeps its owner-verified image (wake word per profile, 2026-12-07)", () => {
+    expect(RELEASES.find((r) => r.id === "v112")?.md5).toBe("09cff7ded2bf0991a436b036a0d21638");
   });
   it("v84 stays offered as the older baseline", () => expect(OFFERED.some((r) => r.id === "v84")).toBe(true));
   it("v61 remains the independent safe restore", () => expect(RESTORE.id).toBe("v61"));
