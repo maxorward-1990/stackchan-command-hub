@@ -1,3 +1,4 @@
+#include <string>
 #include "../src/WakeWordPolicy.h"
 #include <cassert>
 using namespace WakeWordPolicy;
@@ -33,4 +34,21 @@ int main() {
   assert(summaryWorthLogging(100, true) && !summaryWorthLogging(2999, false) && summaryWorthLogging(3000, false));
   static_assert(2 * kCaptureChunks * kChunkMs >= 150, "two queued captures must outlast the measured ~120 ms loop passes");
   static_assert(kNearMissThresholdMilli < kDefaultThresholdMilli && kNearMissThresholdMilli >= 400);
+  {  // v121: blocked reason + watch
+    Inputs in; in.enabled = true; in.modelReady = true;
+    assert(mayListen(in) && std::string(blockedReason(in)).empty());
+    in.dmaGuard = true; assert(!mayListen(in) && std::string(blockedReason(in)) == "dma_guard" && !expectedBlock("dma_guard"));
+    in.search = true; assert(std::string(blockedReason(in)) == "search");
+    in = Inputs{}; assert(std::string(blockedReason(in)) == "disabled" && expectedBlock("disabled"));
+    in.enabled = true; in.modelReady = true; in.menu = true; assert(expectedBlock(blockedReason(in)));
+    in.menu = false; in.touched = true; assert(!mayListen(in) && std::string(blockedReason(in)) == "touched");
+    in.touched = false; in.sinceFailureMs = 100; assert(std::string(blockedReason(in)) == "failure_backoff");
+    assert(!expectedBlock("diagnostics_or_motion") && !expectedBlock("") && !expectedBlock("menux"));
+    BlockedWatch w;
+    assert(!w.poll(1000, true) && !w.poll(60999, true) && w.poll(61000, true));
+    assert(!w.poll(62000, true) && !w.poll(660999, true) && w.poll(661000, true));
+    assert(w.blockedMs(661000) == 660000);
+    assert(!w.poll(661100, false) && w.blockedMs(661100) == 0);
+    assert(!w.poll(700000, true) && !w.poll(759999, true) && w.poll(760000, true));  // a new period reports again
+  }
 }

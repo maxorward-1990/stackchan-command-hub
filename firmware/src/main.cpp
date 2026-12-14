@@ -1008,14 +1008,28 @@ void loop() {
     w.diagnostics = AudioDiagnostics::busy() || servoGestures.active() || M5StackChan.Motion.isMoving() || memoryGuard.pauseWake(guardNow) ||
                     gemini.reactionMotionPending();  // v92: no wake-word start between a goodbye face and its nod (v107: face restore does not wait)
     w.search = WebResearch::busy() || SmartHome::busy() || InternetVisual::busy();
-    if (!WakeWord::listening() && heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) < 8192) w.search = true;  // Start-only I2S DMA guard
+    if (!WakeWord::listening() && heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) < 8192) w.dmaGuard = true;  // Start-only I2S DMA guard
+    w.touched = touched;
     uint32_t nowW = millis();
     if (wake_conv_end_ms) w.sinceConversationEndMs = nowW - wake_conv_end_ms;
     if (WakeWord::lastFailureMs()) w.sinceFailureMs = nowW - WakeWord::lastFailureMs();
-    bool may = WakeWordPolicy::mayListen(w) && !touched;
+    bool may = WakeWordPolicy::mayListen(w);
     stallMark("pre_wake");
     const bool wokeNow = WakeWord::loop(may);
     stallMark("wake");
+    {  // v121: an enabled wake word that stays off for an unexpected reason is named in the SD ring log
+      static WakeWordPolicy::BlockedWatch wakeBlocked;
+      const char* reason = WakeWordPolicy::blockedReason(w);
+      if (!*reason) reason = WakeWord::listening() ? "" : "allowed_but_not_listening";
+      if (wakeBlocked.poll(nowW, *reason && !WakeWordPolicy::expectedBlock(reason))) {
+        RingLog::note("[WAKE] blocked reason=%s for_ms=%lu internal_free=%u internal_largest=%u dma_largest=%u psram_free=%u problem=%s\n",
+            reason, static_cast<unsigned long>(wakeBlocked.blockedMs(nowW)),
+            unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+            unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+            unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
+            unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)), WakeWord::lastProblem());
+      }
+    }
     static PerfMonitor::CpuCounters cpuAtListen{};  // v106: CPU share while the wake word listens
     static bool wasListening = false;
     if (WakeWord::listening() && !wasListening) cpuAtListen = PerfMonitor::cpuCounters();

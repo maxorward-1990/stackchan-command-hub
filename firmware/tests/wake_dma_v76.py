@@ -13,7 +13,7 @@ stub = stub.replace("#define MALLOC_CAP_INTERNAL 1", "#define MALLOC_CAP_DMA 8\n
 stub = stub.replace("inline size_t heap_caps_get_largest_free_block(int) { return 50000; }", "inline size_t dmaLargest = 50000;\ninline size_t heap_caps_get_largest_free_block(int caps) { return (caps & MALLOC_CAP_DMA) ? dmaLargest : 50000; }")
 main = (STAGED / "src/main.cpp").read_text()
 start = main.index("    w.search = WebResearch::busy();") if "    w.search = WebResearch::busy();" in main else main.index("    w.search = WebResearch::busy() ||")
-end = main.index("\n", main.index("w.search = true;", start))
+end = main.index("\n", main.index("w.dmaGuard = true;", start))
 gate = main[start:end]
 test = r'''
 #include "Arduino.h"
@@ -28,9 +28,9 @@ namespace WebResearch { bool active = false; bool busy() { return active; } }
 namespace SmartHome { bool active = false; bool busy() { return active; } }
 namespace InternetVisual { bool active = false; bool busy() { return active; } }
 bool step() {
-  struct { bool search = false; } w;
+  struct { bool search = false, dmaGuard = false; } w;  // v121: the DMA guard has its own flag
 GATE
-  return WakeWord::loop(!w.search);
+  return WakeWord::loop(!w.search && !w.dmaGuard);
 }
 int main() {
   WakeWord::begin();

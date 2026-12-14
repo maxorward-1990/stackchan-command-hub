@@ -634,6 +634,14 @@ bool GeminiToolBridge::reactionMotion(uint8_t gesture) {
     Serial.printf("[REAKTION] lift from %d,%d\n", liftFromX_, liftFromY_);
     return lifted_;
   }
+  if (gesture == Tilt) {
+    // v121 (F6): reaction tilt is quicker than Gemini's curious_tilt (500/480 speed, 340+420 ms holds), whose slow
+    // return kept the motor moving ~1.7 s after an answer and the mic closed; Gemini's own tilt is unchanged.
+    const ServoGestureController::Step quick[2] = {{120, 60, 700, 260, true}, {0, 0, 700, 300, true}};
+    const bool ok = servoGestures_.queueSteps("reaction_tilt", quick, 2);
+    Serial.printf("[REAKTION] gesture tilt (quick) ok=%d\n", ok);
+    return ok;
+  }
   if (gesture == Center && !servoGestures_.active() && !M5StackChan.Motion.isMoving() &&
       servoGestures_.anchorX() == 0 && servoGestures_.anchorY() == 120) {
     const auto at = M5StackChan.Motion.getCurrentAngles();

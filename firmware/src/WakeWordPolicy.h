@@ -4,6 +4,7 @@
 // only listen when the robot is otherwise silent and idle.
 #include <cstdint>
 #include <cstddef>
+#include <initializer_list>
 
 namespace WakeWordPolicy {
 constexpr uint32_t kQuietAfterConversationMs = 500;  // v107: was 1500; speaker playback is gated separately (speaking)
@@ -51,14 +52,62 @@ struct Inputs {
   bool menu = false;           // on-device touch menu
   bool diagnostics = false;    // audio test / stereo probe
   bool search = false;         // Tavily needs WakeNet's internal memory for TLS
+  bool dmaGuard = false;       // v121: start-only guard, largest internal DMA block < 8 KiB (was folded into search)
+  bool touched = false;        // v121: a touch is starting a conversation this pass
   uint32_t sinceConversationEndMs = 0xFFFFFFFFu;
   uint32_t sinceFailureMs = 0xFFFFFFFFu;
 };
 
 inline bool mayListen(const Inputs& in) {
   if (!in.enabled || !in.modelReady) return false;
-  if (in.recording || in.speaking || in.conversation || in.camera || in.menu || in.diagnostics || in.search) return false;
+  if (in.recording || in.speaking || in.conversation || in.camera || in.menu || in.diagnostics || in.search || in.dmaGuard ||
+      in.touched) return false;
   if (in.sinceConversationEndMs < kQuietAfterConversationMs) return false;
   return in.sinceFailureMs >= kRetryAfterFailureMs;
 }
+// v121: why the wake word may not listen (first match, same order as mayListen); "" when it may.
+inline const char* blockedReason(const Inputs& in) {
+  if (!in.enabled) return "disabled";
+  if (!in.modelReady) return "model_unavailable";
+  if (in.recording) return "recording";
+  if (in.speaking) return "speaking";
+  if (in.conversation) return "conversation";
+  if (in.camera) return "camera";
+  if (in.menu) return "menu";
+  if (in.diagnostics) return "diagnostics_or_motion";
+  if (in.search) return "search";
+  if (in.dmaGuard) return "dma_guard";
+  if (in.touched) return "touched";
+  if (in.sinceConversationEndMs < kQuietAfterConversationMs) return "after_conversation";
+  if (in.sinceFailureMs < kRetryAfterFailureMs) return "failure_backoff";
+  return "";
+}
+// Reasons that are expected to last (the owner switched it off, or someone is using the robot) are never reported.
+inline bool expectedBlock(const char* reason) {
+  for (const char* r : {"disabled", "recording", "speaking", "conversation", "camera", "menu"}) {
+    const char *a = reason, *b = r;
+    while (*a && *a == *b) { ++a; ++b; }
+    if (!*a && !*b) return true;
+  }
+  return false;
+}
+// v121: 2026-12-10 the wake word went silently deaf after ~40 min (wake_word_listening=false, no log said why).
+// While it is enabled but not listening for an unexpected reason (or allowed but still not listening, e.g. starts
+// keep failing) for kBlockedReportMs, one ring-log line names the reason; repeated every kBlockedRepeatMs.
+constexpr uint32_t kBlockedReportMs = 60000;
+constexpr uint32_t kBlockedRepeatMs = 600000;
+struct BlockedWatch {
+  uint32_t since = 0, lastReport = 0;
+  bool active = false;
+  // Call every pass; returns true when a report line is due.
+  bool poll(uint32_t now, bool problem) {
+    if (!problem) { active = false; lastReport = 0; return false; }
+    if (!active) { active = true; since = now; return false; }
+    if (now - since < kBlockedReportMs) return false;
+    if (lastReport && now - lastReport < kBlockedRepeatMs) return false;
+    lastReport = now;
+    return true;
+  }
+  uint32_t blockedMs(uint32_t now) const { return active ? now - since : 0; }
+};
 }
