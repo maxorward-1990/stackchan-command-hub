@@ -8,6 +8,7 @@ bool validSymbol(const char* s);                 // heart, star, question, excla
 void set(const char* symbol, const char* text, uint32_t ms);
 void clear();
 bool active();
+uint32_t key();  // v120: changes when the overlay is set, cleared or expires (0 = none)
 /** True once when the overlay expired since the last call (the face must be redrawn without it). */
 bool expired();
 void draw(M5Canvas& canvas);

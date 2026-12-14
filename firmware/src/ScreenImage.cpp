@@ -10,11 +10,17 @@ namespace ScreenImage {
 static uint32_t until = 0;
 static uint32_t panelUntil = 0, panelStarted = 0;
 static std::vector<String> panel;
+static uint32_t panelGeneration = 0;  // v120: bumped on every panel change (panelKey)
 bool active() { return until && static_cast<int32_t>(until - millis()) > 0; }
 static bool textPanel() { return panelUntil && static_cast<int32_t>(panelUntil - millis()) > 0 && !panel.empty(); }
 bool hasPanel() { return textPanel() || DeskApp::widgetVisible() || FocusApp::widgetVisible(); }
 bool drawApp(M5Canvas& canvas) { return DeskApp::drawFullscreen(canvas) || FocusApp::drawFullscreen(canvas); }
-void clear() { until = panelUntil = 0; panel.clear(); }
+void clear() { until = panelUntil = 0; panel.clear(); ++panelGeneration; }
+uint32_t panelKey() {
+ const bool text = textPanel();
+ return DisplayPolicy::panelKey(text, panelGeneration, text ? DisplayPolicy::pageIndex(millis() - panelStarted, panel.size()) : 0,
+                                DeskApp::widgetVisible() || FocusApp::widgetVisible(), millis());
+}
 void drawPanel(M5Canvas& canvas) {
  if (!textPanel()) { if (FocusApp::widgetVisible()) FocusApp::drawWidget(canvas); else DeskApp::drawWidget(canvas); return; }
  int top = canvas.height() - DisplayPolicy::panelHeight;
@@ -82,7 +88,7 @@ bool showInformation(JsonVariantConst content) {
    }
    if (line.length()) nextLines.push_back(line);
    if (nextLines.empty() || nextLines.size() > DisplayPolicy::maxPanelLines) return false;
-   clear(); panel = std::move(nextLines); panelStarted = millis();
+   clear(); panel = std::move(nextLines); panelStarted = millis(); ++panelGeneration;
    size_t pages = (panel.size()+DisplayPolicy::panelLines-1)/DisplayPolicy::panelLines;
    panelUntil = millis() + max(static_cast<uint32_t>(60000), static_cast<uint32_t>(pages * DisplayPolicy::pageMs));
    d.wakeup(); return true;

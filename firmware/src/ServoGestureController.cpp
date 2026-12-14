@@ -1,5 +1,6 @@
 #include "ServoGestureController.h"
 #include "PlaybackMotionPolicy.h"
+#include "ReactionPolicy.h"
 #include <M5StackChan.h>
 
 namespace {
@@ -138,7 +139,19 @@ void ServoGestureController::loop() {
 
   const Step& step = steps_[stepIndex_++];
   issueStep(step);
+  lastIssueAt_ = now;
   nextStepAt_ = now + step.holdMs;
+}
+
+bool ServoGestureController::endTailHoldIfStill(bool motorMoving) {
+  if (!active_ || protected_) return false;  // Gemini's own motions keep their timing (settled-motor response)
+  const uint32_t now = millis();
+  if (!ReactionPolicy::tailHoldDone(stepIndex_ >= stepCount_, followCount_ > 0, motorMoving, now - lastIssueAt_)) return false;
+  if (now >= nextStepAt_) return false;  // loop() completes it anyway
+  Serial.printf("ServoGesture: %s hold ended early (%lu ms left)\n", current_.c_str(), static_cast<unsigned long>(nextStepAt_ - now));
+  nextStepAt_ = now;
+  loop();
+  return true;
 }
 
 bool ServoGestureController::queueGesture(const String& name) {

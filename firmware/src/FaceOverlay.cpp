@@ -6,6 +6,7 @@ char g_symbol[12] = "none";
 String g_text;
 uint32_t g_until = 0;
 bool g_on = false;
+uint32_t g_generation = 0;
 }
 namespace FaceOverlay {
 bool validSymbol(const char* s) {
@@ -16,10 +17,11 @@ bool validSymbol(const char* s) {
 void set(const char* symbol, const char* text, uint32_t ms) {
   std::snprintf(g_symbol, sizeof g_symbol, "%s", validSymbol(symbol) ? symbol : "none");
   g_text = text ? text : "";
-  g_until = millis() + ms; g_on = true;
+  g_until = millis() + ms; g_on = true; ++g_generation;
 }
 void clear() { g_on = false; g_text = ""; }
 bool active() { return g_on && static_cast<int32_t>(g_until - millis()) > 0; }
+uint32_t key() { return active() ? (g_generation << 1) | 1u : 0; }
 bool expired() {
   if (g_on && !active()) { clear(); return true; }
   return false;

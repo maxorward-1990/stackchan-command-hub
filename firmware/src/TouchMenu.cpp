@@ -3,6 +3,9 @@
 #include <M5Unified.h>
 #include <M5StackChan.h>
 #include <WiFi.h>
+#include <cstdio>
+#include <functional>
+#include <vector>
 #include "BleBridge.h"
 #include "ScreenImage.h"
 #include "TouchMenuPolicy.h"
@@ -33,14 +36,20 @@ int appsFirstPage() { return kFixedPages + profPages(); }
 int menuPages() { return appsFirstPage() + pagesFor(rappCount()); }
 const Rect kAppRects[kAppsPerPage] = {{6, 40, 150, 52}, {164, 40, 150, 52}, {6, 98, 150, 52}, {164, 98, 150, 52}};
 const Rect kAppStop{6, 156, 98, 48}, kAppReset{110, 156, 98, 48}, kAppSd{214, 156, 100, 48};
-String shortLabel(const String& s, size_t maxBytes = 16) {  // UTF-8 safe cut for a 150 px button
-  if (s.length() <= maxBytes) return s;
-  size_t n = maxBytes - 2;
-  while (n > 0 && (static_cast<uint8_t>(s[n]) & 0xC0) == 0x80) --n;
-  return s.substring(0, n) + "..";
+// v120: status lines: drawable characters only, cut by columns (efontJA_16, 8 px each).
+String shortLabel(const String& s, size_t cols = 38) {
+  return String(TouchMenuPolicy::fitCols(TouchMenuPolicy::displayable(s.c_str()), cols).c_str());
+}
+// v120: two-line, distinct labels for a whole profile/app list (TouchMenuPolicy::labelsFor).
+std::vector<TouchMenuPolicy::Label> listLabels(int n, const std::function<String(int)>& name) {
+  std::vector<std::string> names;
+  for (int i = 0; i < n; ++i) names.push_back(name ? name(i).c_str() : "?");
+  return TouchMenuPolicy::labelsFor(names);
 }
 int g_menuPage = 0, g_px0 = -1, g_py0 = 0, g_px1 = 0, g_py1 = 0;
 String g_appMsg;
+bool g_appMsgOk = false;   // v120: success text in the accent colour
+uint32_t g_closeAt = 0;    // v120: the menu closes itself after a profile switch so the new face is seen
 
 lgfx::LGFXBase& D() { return M5StackChan.Display(); }
 const uint16_t BG = TFT_BLACK, FG = TFT_WHITE, ACC = 0x05FF, BTN = 0x2124, WARN = 0xFB20;
@@ -60,41 +69,61 @@ void button(const Rect& r, const String& label, uint16_t col = BTN) {
   d.setTextColor(FG, col); d.setTextDatum(middle_center);
   d.drawString(label, r.x + r.w / 2, r.y + r.h / 2);
 }
+void button(const Rect& r, const TouchMenuPolicy::Label& l, uint16_t col, uint16_t fg = FG) {
+  auto& d = D();
+  d.fillRoundRect(r.x, r.y, r.w, r.h, 8, col);
+  d.setTextColor(fg, col); d.setTextDatum(middle_center);
+  if (l.line2.empty()) { d.drawString(l.line1.c_str(), r.x + r.w / 2, r.y + r.h / 2); return; }
+  d.drawString(l.line1.c_str(), r.x + r.w / 2, r.y + r.h / 2 - 9);
+  d.drawString(l.line2.c_str(), r.x + r.w / 2, r.y + r.h / 2 + 9);
+}
 bool backHit(int x, int y) { return y < 32 && x < 60; }
 
 // ---------- screens
-void pagerChrome(const char* t) {
-  title(t, true);
+// v120 (F5): the indicator never reaches ">" (MenuPagerPolicy::dotX/useDots); "Profiler 2/3" names the sub-page.
+void pagerChrome(const char* t, int sub = 0, int subs = 1) {
+  if (subs > 1) { char b[40]; std::snprintf(b, sizeof b, "%s %d/%d", t, sub + 1, subs); title(b, true); }
+  else title(t, true);
   auto& d = D(); d.setTextColor(BG, ACC);
   d.setTextDatum(middle_center); d.drawString(">", kW - 80, 16);
   d.setTextDatum(middle_right); d.drawString("X", kW - 12, 16);
-  const int pages = menuPages(), x0 = pages > kFixedPages + 1 ? 156 : 190, dx = pages > kFixedPages + 1 ? 11 : 14;
-  for (int i = 0; i < pages; ++i) { int cx = x0 + i * dx; if (i == g_menuPage) d.fillCircle(cx, 16, 4, BG); else d.drawCircle(cx, 16, 4, BG); }
+  const int pages = menuPages();
+  if (MenuPagerPolicy::useDots(pages)) {
+    for (int i = 0; i < pages; ++i) {
+      const int cx = MenuPagerPolicy::dotX(i, pages);
+      if (i == g_menuPage) d.fillCircle(cx, 16, MenuPagerPolicy::kDotR, BG); else d.drawCircle(cx, 16, MenuPagerPolicy::kDotR, BG);
+    }
+  } else {
+    char b[12]; std::snprintf(b, sizeof b, "%d/%d", g_menuPage + 1, pages);
+    d.setTextDatum(middle_center); d.drawString(b, MenuPagerPolicy::indicatorCenter(), 16);
+  }
 }
-void drawProfiles() {
-  pagerChrome("Profiler");
+void drawProfiles(int pending = -1) {
+  pagerChrome("Profiler", g_menuPage - kFixedPages, profPages());
   auto& d = D();
   const int n = profCount(), first = (g_menuPage - kFixedPages) * kAppsPerPage, act = H.profActive ? H.profActive() : -1;
+  const auto labels = listLabels(n, H.profName);
   d.setTextDatum(top_left); d.setTextColor(FG, BG);
   if (!n) { d.drawString("Inga profiler på roboten.", 10, 52); d.drawString("Spara dem från Command Hub", 10, 76); d.drawString("(Personlighet > Profiler).", 10, 96); }
   for (int i = 0; i < kAppsPerPage && first + i < n; ++i)
-    button(kAppRects[i], shortLabel(H.profName ? H.profName(first + i) : String("?")), first + i == act ? ACC : BTN);
+    button(kAppRects[i], labels[first + i], first + i == pending ? FG : first + i == act ? ACC : BTN, first + i == pending ? BG : FG);
   String status = g_appMsg.length() ? g_appMsg : (act >= 0 && H.profName ? "Aktiv: " + H.profName(act) : String());
-  if (status.length()) { d.setTextColor(act >= 0 && !g_appMsg.length() ? ACC : WARN, BG); d.drawString(shortLabel(status, 38), 6, 166); }
+  if (status.length()) { d.setTextColor((act >= 0 && !g_appMsg.length()) || g_appMsgOk ? ACC : WARN, BG); d.drawString(shortLabel(status), 6, 166); }
   if (n) { d.setTextColor(0x8410, BG); d.drawString("Tryck på en profil för att byta.", 6, 196); }
 }
 void drawMain() {
   if (g_menuPage >= menuPages()) g_menuPage = 0;
   if (g_menuPage >= kFixedPages && g_menuPage < appsFirstPage()) { drawProfiles(); return; }
   if (g_menuPage >= appsFirstPage()) {
-    pagerChrome("Mina appar");
+    pagerChrome("Mina appar", g_menuPage - appsFirstPage(), pagesFor(rappCount()));
     auto& d = D();
     const int n = rappCount(), first = (g_menuPage - appsFirstPage()) * kAppsPerPage;
+    const auto labels = listLabels(n, H.rappName);
     if (!n) { d.setTextDatum(top_left); d.setTextColor(FG, BG); d.drawString("Inga appar på roboten.", 10, 52); d.drawString("Skicka en från Command Hub", 10, 76); d.drawString("eller läs in från SD-kort.", 10, 96); }
-    for (int i = 0; i < kAppsPerPage && first + i < n; ++i) button(kAppRects[i], shortLabel(H.rappName ? H.rappName(first + i) : String("?")), ACC);
+    for (int i = 0; i < kAppsPerPage && first + i < n; ++i) button(kAppRects[i], labels[first + i], ACC);
     button(kAppStop, "Stopp", WARN); button(kAppReset, "Återställ"); button(kAppSd, "SD-kort");
     String status = g_appMsg.length() ? g_appMsg : (H.rappStatus ? H.rappStatus() : String());
-    if (status.length()) { d.setTextColor(WARN, BG); d.setTextDatum(top_left); d.drawString(shortLabel(status, 38), 6, 212); }
+    if (status.length()) { d.setTextColor(WARN, BG); d.setTextDatum(top_left); d.drawString(shortLabel(status), 6, 212); }
     return;
   }
   if (g_menuPage == 2) {
@@ -254,6 +283,7 @@ void draw() {
 }
 void go(Screen s) { g_screen = s; g_px0 = -1; draw(); }
 void close() {
+  g_closeAt = 0;
   EmotionController::invalidateFaceCopy();  // v106: the menu draws on the LCD directly
   g_active = false; g_pass.clear();
   Serial.println("Menu: closed");
@@ -287,9 +317,14 @@ void tap(int x, int y) {
         const int first = (g_menuPage - kFixedPages) * kAppsPerPage, n = profCount();
         for (int i = 0; i < kAppsPerPage; ++i) {
           if (first + i >= n || !kAppRects[i].hit(x, y)) continue;
-          g_appMsg = "Byter profil..."; draw();
+          // v120: visible at once (inverted button + name), then "Bytt till X" and the menu closes by itself
+          // so the new face shows; the switch blocks ~1.2 s, an error keeps the menu open.
+          const String name = H.profName ? H.profName(first + i) : String();
+          g_appMsg = "Byter till " + name + "..."; g_appMsgOk = true; drawProfiles(first + i);
           String err = H.profApply ? H.profApply(first + i) : String("Stöds ej");
-          g_appMsg = err.length() ? err : String();
+          g_appMsgOk = !err.length();
+          g_appMsg = err.length() ? err : "Bytt till " + name;
+          if (!err.length()) g_closeAt = millis() + 1500;
           draw(); return;
         }
         return;
@@ -410,6 +445,7 @@ bool loop(bool pressed, int x, int y) {
     } else if (g_wasPressed && g_px0 >= 0) {
       g_lastTouch = now;
       const int x0 = g_px0, y0 = g_py0; g_px0 = -1;
+      g_closeAt = 0;  // any touch keeps the menu open
       const auto g = MenuPagerPolicy::classify(x0, y0, g_px1, g_py1);
       if (g == MenuPagerPolicy::Gesture::Tap) tap(x0, y0);
       else if (g == MenuPagerPolicy::Gesture::Close) close();
@@ -421,6 +457,7 @@ bool loop(bool pressed, int x, int y) {
     static uint32_t last = 0; static bool lastConn = false;
     if (BleBridge::connected() != lastConn && now - last > 300) { lastConn = BleBridge::connected(); last = now; draw(); }
   }
+  if (g_active && g_closeAt && static_cast<int32_t>(now - g_closeAt) >= 0) { g_closeAt = 0; g_appMsg = ""; g_appMsgOk = false; close(); }
   if (g_active && g_screen != Screen::Message && now - g_lastTouch > kIdleCloseMs) close();
   return true;
 }

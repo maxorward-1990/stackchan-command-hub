@@ -25,5 +25,29 @@ int main() {
   std::string e; assert(apply(e, l, {Action::Ok, 0}));   // open network
   std::string big(70, 'a'); Layer l2 = Layer::Lower; std::string x = big.substr(0, 63); apply(x, l2, {Action::Char, 'b'}); assert(x.size() == 63);
   assert(jsonEscape("a\"b\\c") == "a\\\"b\\\\c");
+  // v120: profile/app labels.
+  using TouchMenuPolicy::Label;
+  assert(TouchMenuPolicy::displayable("  Kalle \xF0\x9F\xA4\x96  Anka\xE2\x9D\xA4\xEF\xB8\x8F ") == "Kalle Anka\xE2\x9D\xA4");
+  assert(TouchMenuPolicy::displayable("a\nb\x01") == "a b");
+  assert(TouchMenuPolicy::displayable("\xF0\x9F\xA4") == "" && TouchMenuPolicy::displayable("\x80x") == "x");
+  assert(TouchMenuPolicy::columns("\xC3\x85\xC3\x84\xC3\x96") == 3);
+  assert((TouchMenuPolicy::fitLabel("Michael") == Label{"Michael", ""}));
+  assert((TouchMenuPolicy::fitLabel("Lekfull kompis") == Label{"Lekfull kompis", ""}));
+  assert((TouchMenuPolicy::fitLabel("Gr\xC3\xA4nstestaren \xC3\x85\xC3\x84\xC3\x96 \xF0\x9F\xA4\x96 extra") ==
+          Label{"Gr\xC3\xA4nstestaren \xC3\x85\xC3\x84\xC3\x96", "extra"}));
+  assert((TouchMenuPolicy::fitLabel("Abcdefghijklmnopqrstuvwxyz0123456789") == Label{"Abcdefghijklmnopq", "rstuvwxyz012345.."}));
+  assert((TouchMenuPolicy::fitLabel("\xF0\x9F\xA4\x96") == Label{"?", ""}));
+  for (const char* n : {"Gr\xC3\xA4nstestaren \xC3\x85\xC3\x84\xC3\x96 \xF0\x9F\xA4\x96 l\xC3\xA5ngt namn h\xC3\xA4r", "x y"}) {
+    const Label l = TouchMenuPolicy::fitLabel(n);
+    assert(TouchMenuPolicy::columns(l.line1) <= 17 && TouchMenuPolicy::columns(l.line2) <= 17);
+  }
+  {  // the stress-test pair is now distinct, long twins show their ends, identical names get a number
+    const auto l = TouchMenuPolicy::labelsFor({"Gr\xC3\xA4nstestaren", "Gr\xC3\xA4nstestaren \xC3\x85\xC3\x84\xC3\x96 \xF0\x9F\xA4\x96"});
+    assert(!(l[0] == l[1]) && l[1].line1 == "Gr\xC3\xA4nstestaren \xC3\x85\xC3\x84\xC3\x96");
+    const auto t = TouchMenuPolicy::labelsFor({"Testprofil med ett mycket l\xC3\xA5ngt namn A", "Testprofil med ett mycket l\xC3\xA5ngt namn B", "Kalle", "Kalle"});
+    assert(!(t[0] == t[1]) && t[0].line2 == "..et l\xC3\xA5ngt namn A" && t[1].line2 == "..et l\xC3\xA5ngt namn B");
+    assert(t[2].line1 == "Kalle #3" && t[3].line1 == "Kalle #4");
+    for (const auto& x : t) assert(TouchMenuPolicy::columns(x.line1) <= 17 && TouchMenuPolicy::columns(x.line2) <= 17);
+  }
   return 0;
 }

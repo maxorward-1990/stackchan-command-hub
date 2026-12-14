@@ -25,6 +25,12 @@ bool GeminiToolBridge::motionActive() const {
   return servoGestures_.active() || M5StackChan.Motion.isMoving();
 }
 
+bool GeminiToolBridge::reactionMotionBusy() {
+  const bool moving = M5StackChan.Motion.isMoving();
+  if (servoGestures_.active() && !moving) servoGestures_.endTailHoldIfStill(false);
+  return servoGestures_.active() || moving;
+}
+
 String GeminiToolBridge::functionDeclarationsJson() {
   // Keep tool declarations deterministic: do not block Gemini setup on a LAN
   // /tools fetch. Local robot tools are handled here; gateway tools still go
@@ -627,6 +633,14 @@ bool GeminiToolBridge::reactionMotion(uint8_t gesture) {
     lifted_ = servoGestures_.queueSteps("reaction_lift", &up, 1);
     Serial.printf("[REAKTION] lift from %d,%d\n", liftFromX_, liftFromY_);
     return lifted_;
+  }
+  if (gesture == Center && !servoGestures_.active() && !M5StackChan.Motion.isMoving() &&
+      servoGestures_.anchorX() == 0 && servoGestures_.anchorY() == 120) {
+    const auto at = M5StackChan.Motion.getCurrentAngles();
+    if (!centerNeeded(at.x, at.y, 0, 120)) {  // v120 (F6): already home, skip the no-op move and its 700 ms hold
+      Serial.printf("[REAKTION] gesture center skipped (head already home x=%d y=%d)\n", static_cast<int>(at.x), static_cast<int>(at.y));
+      return true;  // done: nothing to move
+    }
   }
   const bool ok = servoGestures_.queueGesture(String(kServoNames[gesture]));
   Serial.printf("[REAKTION] gesture %s ok=%d\n", kGestures[gesture], ok);

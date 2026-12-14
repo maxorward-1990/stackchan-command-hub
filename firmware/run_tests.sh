@@ -48,8 +48,10 @@ py_test fw $F tests/v109_wiring.py
 py_test fw $F tests/v106_wiring.py
 py_test fw $F tests/v114_wiring.py
 py_test fw $F tests/v117_wiring.py
+py_test fw $F tests/v120_wiring.py
 py_test fw $F tests/wake_dma_v76.py $F
 py_test fw $F tests/wake_threshold_v72.py $F
+py_test fw $F tests/v120_wake_fallback.py $F
 py_test fw $F tests/wake_near_miss_v97.py
 py_test fw $F tests/personality_threshold_v72.py $F
 py_test fw $F tests/search_handoff_wiring.py

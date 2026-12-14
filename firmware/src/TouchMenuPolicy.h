@@ -3,6 +3,7 @@
 // press classification, button grid hit-testing and the on-screen keyboard.
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace TouchMenuPolicy {
 constexpr int kW = 320, kH = 240;
@@ -88,5 +89,83 @@ inline std::string jsonEscape(const std::string& s) {
     else o += c;
   }
   return o;
+}
+
+// ---- v120: button labels (efontJA_16: 8 px per Latin/Swedish character, 150 px buttons -> 17 columns).
+// Profiles named "Gränstestaren" and "Gränstestaren ÅÄÖ 🤖" were both cut to "Gränstestaren .." and could
+// not be told apart: labels now use two lines, drop characters the font cannot draw and stay distinct.
+constexpr size_t kLabelCols = 17;
+inline size_t utf8Len(unsigned char lead) { return lead < 0x80 ? 1 : lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1; }
+// Removes emoji/symbols outside the BMP, variation selectors, zero-width joiners and control bytes; collapses
+// whitespace and trims. Invalid sequences are dropped.
+inline std::string displayable(const std::string& s) {
+  std::string o;
+  bool space = false;
+  for (size_t i = 0; i < s.size();) {
+    unsigned char c = static_cast<unsigned char>(s[i]);
+    if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+    size_t n = utf8Len(c);
+    bool keep = c >= 0x20 && c != 0x7F && (c < 0x80 || (c >= 0xC2 && c < 0xF0)) && i + n <= s.size();
+    for (size_t k = 1; keep && k < n; ++k) keep = (static_cast<unsigned char>(s[i + k]) & 0xC0) == 0x80;
+    if (keep && n == 3) {
+      const std::string cp = s.substr(i, 3);
+      if (cp == "\xEF\xB8\x8F" || cp == "\xE2\x80\x8D" || cp == "\xE2\x80\x8B") keep = false;  // VS16, ZWJ, ZWSP
+    }
+    if (!keep && c < 0x80) n = 1;
+    if (c == ' ') { space = !o.empty(); i += n; continue; }
+    if (keep) { if (space) o += ' '; space = false; o.append(s, i, n); }
+    i += n;
+  }
+  return o;
+}
+inline size_t columns(const std::string& s) {
+  size_t n = 0;
+  for (size_t i = 0; i < s.size(); i += utf8Len(static_cast<unsigned char>(s[i]))) ++n;
+  return n;
+}
+// First `cols` characters (UTF-8 safe).
+inline std::string headCols(const std::string& s, size_t cols) {
+  size_t i = 0;
+  for (size_t n = 0; i < s.size() && n < cols; ++n) i += utf8Len(static_cast<unsigned char>(s[i]));
+  return s.substr(0, i);
+}
+inline std::string tailCols(const std::string& s, size_t cols) {
+  const size_t total = columns(s);
+  if (total <= cols) return s;
+  size_t i = 0;
+  for (size_t n = 0; n < total - cols; ++n) i += utf8Len(static_cast<unsigned char>(s[i]));
+  return s.substr(i);
+}
+inline std::string fitCols(const std::string& s, size_t cols) { return columns(s) <= cols ? s : headCols(s, cols - 2) + ".."; }
+struct Label { std::string line1, line2; bool operator==(const Label& o) const { return line1 == o.line1 && line2 == o.line2; } };
+inline Label fitLabel(const std::string& raw, size_t cols = kLabelCols) {
+  const std::string s = displayable(raw);
+  if (s.empty()) return {"?", ""};
+  if (columns(s) <= cols) return {s, ""};
+  // Break at the last space that keeps line 1 within `cols`, else hard-cut.
+  size_t cut = std::string::npos, n = 0;
+  for (size_t i = 0; i < s.size() && n <= cols; i += utf8Len(static_cast<unsigned char>(s[i])), ++n)
+    if (s[i] == ' ' && n > 0) cut = i;
+  if (cut == std::string::npos) { const std::string h = headCols(s, cols); return {h, fitCols(s.substr(h.size()), cols)}; }
+  return {s.substr(0, cut), fitCols(s.substr(cut + 1), cols)};
+}
+// All labels of one list; equal labels of different names show the end of the name, still-equal ones a number.
+inline std::vector<Label> labelsFor(const std::vector<std::string>& names, size_t cols = kLabelCols) {
+  std::vector<Label> out;
+  for (const auto& n : names) out.push_back(fitLabel(n, cols));
+  auto dupes = [&](size_t i) { for (size_t j = 0; j < out.size(); ++j) if (j != i && out[j] == out[i]) return true; return false; };
+  std::vector<bool> d(out.size());
+  for (size_t i = 0; i < out.size(); ++i) d[i] = dupes(i);
+  for (size_t i = 0; i < out.size(); ++i) if (d[i]) {
+    const std::string s = displayable(names[i]);
+    if (columns(s) > cols) out[i].line2 = ".." + tailCols(s, cols - 2);
+  }
+  for (size_t i = 0; i < out.size(); ++i) d[i] = dupes(i);
+  for (size_t i = 0; i < out.size(); ++i) if (d[i]) {
+    const std::string tag = " #" + std::to_string(i + 1);
+    std::string& l = out[i].line2.empty() ? out[i].line1 : out[i].line2;
+    l = headCols(l, cols - columns(tag)) + tag;
+  }
+  return out;
 }
 }  // namespace TouchMenuPolicy

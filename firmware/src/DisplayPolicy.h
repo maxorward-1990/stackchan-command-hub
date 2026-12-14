@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cmath>
+#include <cstdint>
 namespace DisplayPolicy {
 constexpr size_t maxTitle = 80;
 constexpr size_t maxText = 2400;
@@ -12,6 +13,14 @@ constexpr unsigned pageMs = 4000;
 inline size_t pageIndex(unsigned elapsedMs, size_t lineCount) {
   size_t pages = (lineCount + panelLines - 1) / panelLines;
   return pages ? (elapsedMs / pageMs) % pages : 0;
+}
+// v120 (F3): what the bottom panel currently shows, so a composed image face is pushed to the LCD only when
+// it changes (a full 320x240 push costs ~55 ms; subtitles stay up to a minute after an answer).
+// Text: content generation + page; widgets (clock/timer) may change every second; 0 = no panel.
+inline uint32_t panelKey(bool text, uint32_t generation, size_t page, bool widget, uint32_t nowMs) {
+  if (text) return 0x80000000u | ((generation & 0x7FFFFu) << 12) | static_cast<uint32_t>(page & 0xFFFu);
+  if (widget) return 0x40000000u | ((nowMs / 1000u) & 0x3FFFFFFFu);
+  return 0;
 }
 inline bool textFits(size_t title, size_t text) {
   return title <= maxTitle && text > 0 && text <= maxText;

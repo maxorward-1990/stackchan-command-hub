@@ -741,6 +741,9 @@ bool GeminiLiveProbe::requestTextTurn(const String& text) {
   if (!trimmed.length()) return false;
   WakeWord::stop(); // Ready/warm text turns bypass connect(), but must still release WakeNet.
   warm_idle_ = false;
+  // v120 (F4): a typed/USB turn is a new user turn; flags were reset only when the mic opened, so a text turn
+  // inherited "answered" from the previous answer and skipped its answer reactions.
+  resetReactionTurn();
   touch_start_ms_ = 0;
   user_turn_end_pending_ = false;
   turn_silence_tail_.cancel();
@@ -2000,7 +2003,7 @@ void GeminiLiveProbe::serviceReactions() {
   if (thinkingDue(reaction_heard_, reaction_thinking_, reaction_answered_ || speaking_, millis() - reaction_heard_ms_,
                   end_session_requested_) && awaiting_reply_ms_) react(Thinking);
   const uint32_t now = millis();  // read after react(): its timestamps must never be newer than now
-  const bool motor = tool_bridge_ && tool_bridge_->motionActive();
+  const bool motor = tool_bridge_ && tool_bridge_->reactionMotionBusy();  // v120: ends a still final hold early
   if (!motor) reaction_moving_ = false;
   if (reaction_face_ms_ && restoreDue(now - reaction_face_ms_, true, motor || !reaction_queue_.empty())) {
     if (emotion_ && reaction_restore_[0] && !continuous_conversation_ && !realtime_recording_) emotion_->setEmotion(reaction_restore_);
@@ -2066,7 +2069,7 @@ void GeminiLiveProbe::finishTurn() {
   reaction_after_n_ = 0;
   if (reacting) react(ReactionPolicy::Done);
   if (reacting && continuous_conversation_ && isReady() &&
-      ReactionPolicy::waitBeforeListening(!reaction_queue_.empty(), tool_bridge_ && tool_bridge_->motionActive())) {
+      ReactionPolicy::waitBeforeListening(!reaction_queue_.empty(), tool_bridge_ && tool_bridge_->reactionMotionBusy())) {
     listen_after_motion_ = true;  // started by serviceReactions() when the motor is free
     Serial.println("[REAKTION] listening after motion");
   } else if (continuous_conversation_ && isReady()) startRealtimeRecord();

@@ -21,4 +21,14 @@ int main() {
   assert(DisplayPolicy::pageIndex(4000, 7) == 1);
   assert(DisplayPolicy::pageIndex(8000, 7) == 2);
   assert(DisplayPolicy::pageIndex(12000, 7) == 0);
+  // v120 (F3): the key is stable while nothing visible changes, and changes on new text, page or widget second.
+  using DisplayPolicy::panelKey;
+  assert(panelKey(false, 5, 0, false, 1234) == 0);
+  assert(panelKey(true, 5, 0, false, 1000) == panelKey(true, 5, 0, false, 59000));
+  assert(panelKey(true, 5, 0, false, 0) != panelKey(true, 6, 0, false, 0));
+  assert(panelKey(true, 5, 0, false, 0) != panelKey(true, 5, 1, false, 0));
+  assert(panelKey(false, 0, 0, true, 1000) == panelKey(false, 0, 0, true, 1999));
+  assert(panelKey(false, 0, 0, true, 1999) != panelKey(false, 0, 0, true, 2000));
+  assert(panelKey(true, 0, 0, false, 0) != 0 && panelKey(false, 0, 0, true, 0) != 0);
+  assert(panelKey(true, 0, 0, true, 0) == panelKey(true, 0, 0, false, 5000));  // text hides the widget
 }

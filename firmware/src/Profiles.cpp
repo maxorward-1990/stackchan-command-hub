@@ -204,7 +204,14 @@ String applyIndex(int i, const char* source) {
   if (!prompts) return "Instruktionerna kunde inte sparas";
   String warn;
   if (doc["reactions"].is<JsonObjectConst>()) { const String e = Reactions::update(doc["reactions"]); if (e.length()) warn += " reactions=" + e; }
-  if (doc["look"].is<JsonObjectConst>()) { const String e = Personality::update(doc["look"]); if (e.length()) warn += " look=" + e; }
+  // v120 (F2): looks are applied key by key, so a profile without wake keys must reset them ("" / 0 = WakeNet
+  // "Hi Stack Chan", same as the Hub's withWakeDefaults) or the previous profile's wake word stays.
+  JsonDocument look(&allocator);
+  if (doc["look"].is<JsonObjectConst>()) look.set(doc["look"]);
+  else look.to<JsonObject>();
+  if (look["wake_model"].isNull()) look["wake_model"] = "";
+  if (look["wake_cutoff_milli"].isNull()) look["wake_cutoff_milli"] = 0;
+  { const String e = Personality::update(look.as<JsonVariantConst>()); if (e.length()) warn += " look=" + e; }
   facesTo(g_ids[i]);
   saveActive(g_ids[i]);
   if (g_hooks.applied) g_hooks.applied();

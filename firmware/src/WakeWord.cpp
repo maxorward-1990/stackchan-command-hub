@@ -52,7 +52,20 @@ bool micro = false;                 // the loaded engine is MicroWake
 char appliedModel[32] = "";
 uint32_t appliedRevision = 0;
 uint16_t appliedCutoff = 0;
-bool microSelected() { return Personality::get().wakeModel[0] != 0; }
+// v120 (F1): a chosen but missing/invalid model falls back to WakeNet "Hi Stack Chan" instead of leaving the
+// robot deaf; reported once per model name through noteProblem (main.cpp copies problems to the ring log).
+bool microFallbackNoted = false;
+bool microSelected() {
+  const char* name = Personality::get().wakeModel;
+  if (!name[0]) { microFallbackNoted = false; return false; }
+  if (MicroWake::ready(name)) { microFallbackNoted = false; return true; }
+  if (!microFallbackNoted) {
+    microFallbackNoted = true;
+    noteProblem("micro_model_missing_using_hi_stack_chan");
+    Serial.printf("[WAKE] micro model %s missing/invalid -> WakeNet fallback\n", name);
+  }
+  return false;
+}
 const char* currentWord() { return micro ? MicroWake::word() : (wnData ? wn->get_word_name(wnData, 1) : "Hi Stack Chan"); }
 bool microSettingsChanged() {
   const auto& p = Personality::get();
@@ -207,7 +220,7 @@ void begin() {
 }
 
 bool available() {
-  if (microSelected()) return MicroWake::ready(Personality::get().wakeModel);
+  if (microSelected()) return true;
   return wn != nullptr && modelName != nullptr;
 }
 

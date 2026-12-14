@@ -18,4 +18,11 @@ int main() {
   assert(classify(160, 60, 165, 160) == Gesture::Close && classify(160, 60, 160, 119) == Gesture::None);
   assert(step(2, 3, Gesture::Close) == 2);
   assert(titleHit(258, 10) == Title::Close && titleHit(200, 10) == Title::Next);
+  // v120 (F5): indicator stays between the title and ">" for every page count; text beyond maxDots().
+  assert(maxDots() == 7 && useDots(7) && !useDots(8) && !useDots(0));
+  for (int pages = 1; pages <= maxDots(); ++pages) {
+    assert(dotX(0, pages) - kDotR >= 156);
+    assert(dotX(pages - 1, pages) + kDotR < 236);
+    for (int i = 0; i < pages; ++i) assert(titleHit(dotX(i, pages), 16) != Title::Close);
+  }
 }

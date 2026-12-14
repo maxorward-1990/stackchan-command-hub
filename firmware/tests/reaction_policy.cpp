@@ -75,5 +75,13 @@ int main() {
   m = answerReaction(yt, Verdict::No);
   assert(m.gesture == Tilt && m.timing == During);                  // "answer_no" empty: plain answer
   m = answerReaction(yt, Verdict::Other); assert(m.gesture == Tilt);
+  // v120 (F6): still final holds end early; center is skipped when the head is home.
+  assert(ReactionPolicy::tailHoldDone(true, false, false, 250));
+  assert(!ReactionPolicy::tailHoldDone(true, false, false, 249));   // the move may not have started yet
+  assert(!ReactionPolicy::tailHoldDone(false, false, false, 1000)); // steps left
+  assert(!ReactionPolicy::tailHoldDone(true, true, false, 1000));   // a follow-up motion waits
+  assert(!ReactionPolicy::tailHoldDone(true, false, true, 1000));   // still moving
+  assert(!ReactionPolicy::centerNeeded(0, 120, 0, 120) && !ReactionPolicy::centerNeeded(30, 90, 0, 120));
+  assert(ReactionPolicy::centerNeeded(31, 120, 0, 120) && ReactionPolicy::centerNeeded(0, 151, 0, 120));
   return 0;
 }

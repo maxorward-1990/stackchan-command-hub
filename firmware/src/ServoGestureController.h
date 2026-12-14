@@ -29,6 +29,8 @@ class ServoGestureController {
   bool queueGestureAfterTool(const String& name);
   bool queueStepsAfterTool(const String& name, const Step* steps, uint8_t count);
   bool hasFollowUp() const { return followCount_ > 0; }
+  // v120 (F6): ends the final step's hold early when ReactionPolicy::tailHoldDone allows (runs completion now).
+  bool endTailHoldIfStill(bool motorMoving);
 
   const String& currentGesture() const { return current_; }
   bool active() const { return active_; }
@@ -61,6 +63,7 @@ class ServoGestureController {
   bool protected_ = false;
   bool deferNext_ = false;
   uint32_t startedAt_ = 0;
+  uint32_t lastIssueAt_ = 0;
   Step follow_[kMaxSteps]{};
   uint8_t followCount_ = 0;
   String followName_;

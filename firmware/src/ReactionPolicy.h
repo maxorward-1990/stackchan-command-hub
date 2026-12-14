@@ -152,6 +152,19 @@ inline bool waitedTooLong(uint32_t now, uint32_t since) {
   return static_cast<int32_t>(now - since) > static_cast<int32_t>(pendingMaxMs);
 }
 // After a reply, listening waits for reaction motion (pending or moving) so motor noise never reaches the mic.
+// v120 (F6): a gesture's last step keeps the controller "active" for its whole hold even when the head is
+// already still (tilt+center after an answer: ~1.1 s of pure waiting before the mic opened). Once every step
+// is issued, nothing follows and the motor has been still for a moment, the hold may end early.
+constexpr uint32_t kTailMinMs = 250;  // the motor may report "not moving" right after a move command
+inline bool tailHoldDone(bool allIssued, bool hasFollowUp, bool moving, uint32_t sinceLastIssueMs) {
+  return allIssued && !hasFollowUp && !moving && sinceLastIssueMs >= kTailMinMs;
+}
+// v120 (F6): "center" right after an answer is a no-op motion (+700 ms hold) when the head is already home.
+constexpr int kCenterToleranceUnits = 30;  // 3 degrees in BSP units
+inline bool centerNeeded(int x, int y, int homeX, int homeY) {
+  const int dx = x - homeX, dy = y - homeY;
+  return dx > kCenterToleranceUnits || dx < -kCenterToleranceUnits || dy > kCenterToleranceUnits || dy < -kCenterToleranceUnits;
+}
 inline bool waitBeforeListening(bool pendingGesture, bool motorActive) { return pendingGesture || motorActive; }
 // Goodbye/error faces: the session's end face (sleep/error) returns after the hold AND after the reaction motion.
 inline bool restoreDue(uint32_t shownMs, bool shown, bool motionBusy = false) {

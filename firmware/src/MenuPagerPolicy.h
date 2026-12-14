@@ -27,4 +27,11 @@ inline Title titleHit(int x, int y) {
   if (x >= kW - 124) return Title::Next;
   return Title::None;
 }
+// v120 (F5): page indicator between the title text (ends by x=156) and ">" (glyph from x~236). Dots while
+// they fit, else "5/9" text; with many profiles/apps the dots used to run into ">".
+constexpr int kIndLeft = 160, kIndRight = 226, kDotDx = 11, kDotR = 4;
+inline int maxDots() { return (kIndRight - kIndLeft) / kDotDx + 1; }
+inline bool useDots(int pages) { return pages > 0 && pages <= maxDots(); }
+inline int indicatorCenter() { return (kIndLeft + kIndRight) / 2; }
+inline int dotX(int i, int pages) { return indicatorCenter() - (pages - 1) * kDotDx / 2 + i * kDotDx; }
 }  // namespace MenuPagerPolicy

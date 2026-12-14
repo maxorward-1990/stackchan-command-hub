@@ -325,11 +325,19 @@ bool EmotionController::renderImageFace(M5Canvas& canvas, int image) {
     picIndex = image; picRev = rev; imageDirty_ = true;
   }
   if (ScreenImage::hasPanel() || FaceOverlay::active()) {
+    // v120 (F3): compose and push only when image, panel or overlay changed (was every face tick: lcd 55 ms).
+    static int composedImage = -1;
+    static uint32_t composedRev = 0, composedPanel = 0, composedOverlay = 0;
+    const uint32_t panelKey = ScreenImage::panelKey(), overlayKey = FaceOverlay::key();
+    if (!imageDirty_ && imageShown_ == -2 && composedImage == image && composedRev == rev && composedPanel == panelKey &&
+        composedOverlay == overlayKey) return true;
+    composedImage = image; composedRev = rev; composedPanel = panelKey; composedOverlay = overlayKey;
     pic->pushSprite(&canvas, 0, 0);
     ScreenImage::drawPanel(canvas);
     FaceOverlay::draw(canvas);
     canvas.pushSprite(&display, 0, 0);
-    imageShown_ = -1;
+    imageShown_ = -2;  // composed frame on the LCD (the plain path below pushes again when the panel goes)
+    imageDirty_ = false;
     return true;
   }
   if (imageShown_ != image || imageDirty_) { pic->pushSprite(&display, 0, 0); imageShown_ = image; imageDirty_ = false; }

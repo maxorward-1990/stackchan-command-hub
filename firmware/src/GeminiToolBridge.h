@@ -27,6 +27,8 @@ class GeminiToolBridge {
   void setGemini(GeminiLiveProbe* gemini) { gemini_ = gemini; }
   void setMemoryStore(MemoryStore* memory) { memory_ = memory; }
   bool motionActive() const;
+  // v120 (F6): motionActive() for reaction timing; first ends a still final hold early (tailHoldDone).
+  bool reactionMotionBusy();
   void stopMotion() { servoGestures_.stop(); }
   void returnHeadToNeutral() { lifted_ = false; servoGestures_.returnToNeutral(); }
   // v92 reactions: start one ReactionPolicy gesture now (caller checks mic/motor); Lift raises the head
