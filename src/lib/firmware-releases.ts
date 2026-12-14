@@ -22,6 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
+  { id: "v120", experimental: true, version: "custom-v120", file: "/firmware/v120-app.bin", md5: "a06db72836e20f8086f60624b819b437", size: 3536080, kind: "app", date: "2026-12-14",
+    parts: [
+      { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
+      { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
+    ],
+    notes: ["Pekmenyn: profil- och appnamn på två rader och lika namn går att skilja åt", "profilbyte syns direkt och menyn stängs själv", "sidvisaren krockar inte med >", "saknad väckordsmodell faller tillbaka till Hi Stack Chan", "profil utan väckord nollställer det", "bildansikte med undertext ritas bara om vid ändring", "textfrågor får svarsreaktioner", "kortare väntan efter tilt+center", "Byggd av GitHub från commit 2a85c2c", "v112 är fortfarande rekommenderad tills v120 testats på roboten"] },
   { id: "v119", experimental: true, version: "custom-v119", file: "/firmware/v119-app.bin", md5: "12065fe66ed2a4b1e9cee1e1c6fd7c9c", size: 3528496, kind: "app", date: "2026-12-10",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
