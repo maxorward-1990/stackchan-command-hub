@@ -1,3 +1,4 @@
+#include "StringRelease.h"
 #include "ClockPolicy.h"
 #include "TalkTouchPolicy.h"
 #include "TlsAllocator.h"
@@ -2175,7 +2176,7 @@ void GeminiLiveProbe::flushOutputTranscript() {
                 static_cast<unsigned>(transcript_output_buffer_.length()));
   logReadable("[ROBOT]", transcript_output_buffer_.c_str(), 1800);
   if (!DiagnosticMode::active()) memory_->appendDialogue("assistant", transcript_output_buffer_, "live_output_transcription");
-  transcript_output_buffer_ = "";
+  releaseString(transcript_output_buffer_);  // v122: a long answer's buffer (up to ~1.8 KB) no longer stays allocated
 }
 
 int GeminiLiveProbe::decodeBase64(const char* input, int size, char* output) {

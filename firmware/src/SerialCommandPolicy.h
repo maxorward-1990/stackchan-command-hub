@@ -4,7 +4,7 @@
 // Pure parser for the USB serial debug console (testable on the host).
 namespace SerialCommandPolicy {
 inline constexpr size_t maxLineBytes = 6144;  // api lines carry prompt/runtime JSON
-enum class Verb { None, Help, Status, Mic, Search, Say, Listen, Stop, Api, Perf, Unknown };
+enum class Verb { None, Help, Status, Mic, Search, Say, Listen, Stop, Api, Perf, HeapMap, Unknown };
 struct Command { Verb verb = Verb::None; std::string arg; std::string method, path, body; std::string id; };
 inline std::string trim(const std::string& s) {
   size_t a = s.find_first_not_of(" \t\r\n"); if (a == std::string::npos) return "";
@@ -25,6 +25,7 @@ inline Command parse(const std::string& raw) {
   else if (verb == "listen") c.verb = Verb::Listen;
   else if (verb == "stop") c.verb = Verb::Stop;
   else if (verb == "perf") c.verb = (c.arg == "on" || c.arg == "off") ? Verb::Perf : Verb::Unknown;
+  else if (verb == "heapmap") c.verb = Verb::HeapMap;  // v121: optional arg = smallest used block to list
   else if (verb == "api") {
     // api [#id] <GET|POST> </api/path> [json body]
     std::string rest = c.arg;

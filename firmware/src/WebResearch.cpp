@@ -1,3 +1,4 @@
+#include "StringRelease.h"
 #include "TlsAllocator.h"
 #include "WebResearch.h"
 #include "WebResearchPolicy.h"
@@ -5,6 +6,8 @@
 #include "WebResearchMemory.h"
 #include <ArduinoJson.h>
 #include <string>
+#include <cstring>
+#include <esp_heap_caps.h>
 #include "AsyncToolState.h"
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
@@ -15,7 +18,14 @@
 #include <freertos/semphr.h>
 namespace WebResearch {
 static SemaphoreHandle_t mutex = nullptr;
-static String apiKey, pendingQuery, result, lastPage;
+static String apiKey, pendingQuery, result;
+// v122: the last sources page (/sources) lives in PSRAM; as a String it stayed ~4 KB in internal RAM for the uptime.
+static char* lastPagePs = nullptr;
+static void setLastPage(const String& page) {
+  free(lastPagePs); lastPagePs = nullptr;
+  char* b = static_cast<char*>(heap_caps_malloc(page.length() + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (b) { std::memcpy(b, page.c_str(), page.length() + 1); lastPagePs = b; }
+}
 static AsyncToolState state;
 static String lastError;
 static int lastHttpStatus = 0;
@@ -143,8 +153,8 @@ static void runSearch() {
     result = serialized;
     lastOk = output["ok"] | false; lastError = String(output["error"] | "");
     lastHttpStatus = output["http_status"] | 0; lastDurationMs = duration;
-    if (page.length()) lastPage = page;
-    else lastPage = "<!doctype html><html lang=sv><meta charset=utf-8><meta name=viewport content='width=device-width, initial-scale=1'><title>StackChan – sökfel</title><h1>Senaste sökningen misslyckades</h1><p>" + escape(lastError) + "</p><p>HTTP: " + String(lastHttpStatus) + "</p><p>" + escape(String(output["provider_message"] | "")) + "</p><p>Ingen verifierad webbinformation.</p></html>";
+    if (page.length()) setLastPage(page);
+    else setLastPage("<!doctype html><html lang=sv><meta charset=utf-8><meta name=viewport content='width=device-width, initial-scale=1'><title>StackChan – sökfel</title><h1>Senaste sökningen misslyckades</h1><p>" + escape(lastError) + "</p><p>HTTP: " + String(lastHttpStatus) + "</p><p>" + escape(String(output["provider_message"] | "")) + "</p><p>Ingen verifierad webbinformation.</p></html>");
     Serial.printf("WebResearch: completed ok=%s http=%d error=%s duration_ms=%lu stack_free_bytes=%u\n", lastOk ? "true" : "false", lastHttpStatus, lastError.c_str(), static_cast<unsigned long>(duration), static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
   }
   xSemaphoreGive(mutex);
@@ -169,7 +179,7 @@ void setEnabled(bool value) {
   if (!mutex) mutex = xSemaphoreCreateMutex();
   if (!mutex) return;
   xSemaphoreTake(mutex, portMAX_DELAY); optedIn = value;
-  if (!value) { state.cancel(); result = ""; }
+  if (!value) { state.cancel(); releaseString(result); }
   xSemaphoreGive(mutex);
 }
 bool enabled() {
@@ -191,7 +201,7 @@ bool start(const String& query) {
   prepareSearch();
   xSemaphoreTake(mutex, portMAX_DELAY);
   if (!optedIn || apiKey.isEmpty() || !state.start(pendingToken)) { xSemaphoreGive(mutex); return false; }
-  pendingQuery = query; result = "";
+  pendingQuery = query; releaseString(result);
   static TaskHandle_t task = nullptr; // Protected by mutex; one reusable worker.
   memoryLog("dispatch");
   if (!task && WebResearchMemory::createWorker(worker, &task) != pdPASS) {
@@ -205,17 +215,17 @@ bool start(const String& query) {
 bool takeResult(String& value) {
   if (!mutex) return false;
   xSemaphoreTake(mutex, portMAX_DELAY); bool found = state.take();
-  if (found) { value = result; result = ""; }
+  if (found) { value = std::move(result); releaseString(result); }
   xSemaphoreGive(mutex); return found;
 }
 void cancel() {
   if (!mutex) return;
-  xSemaphoreTake(mutex, portMAX_DELAY); state.cancel(); result = ""; xSemaphoreGive(mutex);
+  xSemaphoreTake(mutex, portMAX_DELAY); state.cancel(); releaseString(result); xSemaphoreGive(mutex);
   // Worker drains bounded request without touching Live/audio; stale result is discarded.
 }
 String sourcesPage() {
   if (!mutex) return "<!doctype html><meta charset=utf-8><h1>Ingen webbsökning ännu</h1>";
-  xSemaphoreTake(mutex, portMAX_DELAY); String page = lastPage; xSemaphoreGive(mutex);
+  xSemaphoreTake(mutex, portMAX_DELAY); String page = lastPagePs ? String(lastPagePs) : String(); xSemaphoreGive(mutex);
   return page.length() ? page : "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width, initial-scale=1'><h1>Ingen slutförd webbsökning ännu</h1>";
 }
 String diagnostics() {

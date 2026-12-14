@@ -13,6 +13,7 @@ int main() {
   assert(parse("reboot").verb == Verb::Unknown);
   assert(parse("perf on").verb == Verb::Perf && parse("PERF off").arg == "off");
   assert(parse("perf maybe").verb == Verb::Unknown);
+  assert(parse("heapmap").verb == Verb::HeapMap && parse("HEAPMAP 128").arg == "128");
   { auto c = parse("api #7 POST /api/servo/gesture {\"gesture\":\"nod_yes\"}");
     assert(c.verb == Verb::Api && c.id == "7" && c.method == "POST" && c.path == "/api/servo/gesture" && c.body == "{\"gesture\":\"nod_yes\"}"); }
   { auto c = parse("api get /api/runtime"); assert(c.verb == Verb::Api && c.method == "GET" && c.id.empty() && c.body.empty()); }

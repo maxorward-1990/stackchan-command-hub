@@ -1,3 +1,4 @@
+#include "StringRelease.h"
 #include "InternetVisual.h"
 #include "InternetPolicy.h"
 #include "WikimediaTrust.h"
@@ -203,7 +204,7 @@ bool start(const String& name, JsonVariantConst args) {
   xSemaphoreTake(mutex, portMAX_DELAY);
   if (!state.start(pendingToken)) { xSemaphoreGive(mutex); return false; }
   free(completedJpeg); completedJpeg = nullptr; completedJpegSize = 0;
-  completedResult = ""; pendingName = name; pendingArgs = "";
+  releaseString(completedResult); pendingName = name; pendingArgs = "";
   serializeJson(args, pendingArgs); // Own arguments before the WebSocket document disappears.
   xSemaphoreGive(mutex);
   // TLS never executes on the 8KiB loopTask stack. No internal-RAM fallback (see worker()).
@@ -220,7 +221,7 @@ bool takeResult(String& result) {
   if (!mutex) return false;
   xSemaphoreTake(mutex, portMAX_DELAY);
   if (!state.take()) { xSemaphoreGive(mutex); return false; }
-  result = completedResult; completedResult = "";
+  result = std::move(completedResult); releaseString(completedResult);
   uint8_t* jpeg = completedJpeg; size_t size = completedJpegSize;
   completedJpeg = nullptr; completedJpegSize = 0;
   xSemaphoreGive(mutex);
@@ -243,7 +244,7 @@ bool takeResult(String& result) {
 void cancel() {
   if (!mutex) return;
   xSemaphoreTake(mutex, portMAX_DELAY);
-  state.cancel(); completedResult = "";
+  state.cancel(); releaseString(completedResult);
   free(completedJpeg); completedJpeg = nullptr; completedJpegSize = 0;
   xSemaphoreGive(mutex);
 }

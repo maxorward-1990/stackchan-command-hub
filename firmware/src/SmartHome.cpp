@@ -1,3 +1,4 @@
+#include "StringRelease.h"
 #include "SmartHome.h"
 #include "SmartHomePolicy.h"
 #include "TuyaTrust.h"
@@ -362,7 +363,7 @@ static void worker(void*) {
 static bool startJob(const Job& job) {
   if (!lock()) return false;
   if (!optedIn || clientId.isEmpty() || clientSecret.isEmpty() || workerAlive || !state.start(pendingToken)) { unlock(); return false; }
-  pendingJob = job; result = ""; workerAlive = true; cancelRequested = false; unlock();
+  pendingJob = job; releaseString(result); workerAlive = true; cancelRequested = false; unlock();
   // No internal-RAM fallback: Live TLS/AES and WakeNet need that heap.
   if (!workerTask && WebResearchMemory::createWorker(worker, &workerTask, "smart-home") != pdPASS) {
     workerAlive = false;
@@ -379,7 +380,7 @@ void configure(const String& id, const String& secret) {
   if (id != clientId || secret != clientSecret) { accessToken = ""; devices.clear(); }
   clientId = id; clientSecret = secret; unlock();
 }
-void setEnabled(bool v) { if (lock()) { optedIn = v; if (!v) { state.cancel(); result = ""; cancelRequested = true; } unlock(); } }
+void setEnabled(bool v) { if (lock()) { optedIn = v; if (!v) { state.cancel(); releaseString(result); cancelRequested = true; } unlock(); } }
 bool enabled() { bool v = false; if (lock()) { v = optedIn; unlock(); } return v; }
 bool configured() { bool v = false; if (lock()) { v = clientId.length() && clientSecret.length(); unlock(); } return v; }
 bool available() { return enabled() && configured(); }
@@ -397,10 +398,10 @@ bool startControl(JsonVariantConst args) {
 }
 bool takeResult(String& v) {
   bool found = false;
-  if (lock()) { found = state.take(); if (found) { v = result; result = ""; } unlock(); }
+  if (lock()) { found = state.take(); if (found) { v = std::move(result); releaseString(result); } unlock(); }
   return found;
 }
-void cancel() { if (lock()) { state.cancel(); result = ""; cancelRequested = true; unlock(); } }
+void cancel() { if (lock()) { state.cancel(); releaseString(result); cancelRequested = true; unlock(); } }
 String deviceNames(size_t maxBytes) {
   String s;
   if (lock()) {

@@ -15,6 +15,7 @@
 #include "InternetVisual.h"
 #include "SmartHome.h"
 #include "SerialCommandPolicy.h"
+#include "HeapMap.h"
 #include "BleBridge.h"
 #include "BleMemoryPolicy.h"
 #include "NfcTag.h"
@@ -529,6 +530,11 @@ static void handleSerialCommand(const String& line) {
     case Verb::Perf:
       PerfMonitor::setEnabled(c.arg == "on");
       Serial.printf("CMD perf: %s\n", PerfMonitor::enabled() ? "on" : "off");
+      return;
+    case Verb::HeapMap:
+      Serial.setTxTimeoutMs(kApiReplyTxTimeoutMs);  // a host is reading: wait for buffer space, never drop lines
+      HeapMap::dump(static_cast<unsigned>(std::atoi(c.arg.c_str())));
+      Serial.setTxTimeoutMs(0);
       return;
     case Verb::Api: {
       g_last_human_activity_ms = millis();
