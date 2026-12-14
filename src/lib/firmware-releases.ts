@@ -22,12 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
-  { id: "v122", experimental: true, version: "custom-v122", file: "/firmware/v122-app.bin", md5: "598229c114c79d16f0da9ba08236fbdd", size: 3539104, kind: "app", date: "2026-12-14",
+  { id: "v122", version: "custom-v122", file: "/firmware/v122-app.bin", md5: "598229c114c79d16f0da9ba08236fbdd", size: 3539104, kind: "app", date: "2026-12-14",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
       { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
     ],
-    notes: ["Sökresultat frigörs helt så internminnet inte splittras och väckordet kan starta även efter många sökningar", "överbelastad Wikimedia-sökning rapporteras som upptagen", "bild visas bara automatiskt om titeln matchar", "innehåller v121", "Byggd av GitHub från commit a0f353a", "v112 är fortfarande rekommenderad tills v122 testats på roboten"] },
+    notes: ["Sökresultat frigörs helt så internminnet inte splittras och väckordet kan starta även efter många sökningar", "överbelastad Wikimedia-sökning rapporteras som upptagen", "bild visas bara automatiskt om titeln matchar", "menyförbättringar från v120 och väckordslogg från v121", "Byggd av GitHub från commit a0f353a"] },
   { id: "v121", experimental: true, version: "custom-v121", file: "/firmware/v121-app.bin", md5: "c58d8406f5d58f9a71eabcfca1280857", size: 3536944, kind: "app", date: "2026-12-14",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
@@ -508,7 +508,7 @@ export const RELEASES: Release[] = [
 
 /** Recommendation and historical restore are deliberately independent. */
 /** The officially recommended app image; tools/release-firmware.mjs updates this line. */
-export const RECOMMENDED_ID = "v112";
+export const RECOMMENDED_ID = "v122";
 export const OFFERED = RELEASES.filter((r) => !r.withdrawn).sort((a, b) => Number(b.id === RECOMMENDED_ID) - Number(a.id === RECOMMENDED_ID));
 const latest = OFFERED.find((r) => r.id === RECOMMENDED_ID && !r.experimental);
 if (!latest) throw new Error("Ingen firmwareuppdatering är tillgänglig.");
