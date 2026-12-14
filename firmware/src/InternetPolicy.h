@@ -24,7 +24,8 @@ inline std::string encode(const std::string& value) {
 // contains most query words (ASCII case-insensitive, words of 3+ bytes); maps, logos, diagrams and coats of
 // arms lose a point; ties keep Commons' own ranking (lowest index).
 inline std::string lower(std::string s) { for (auto& c : s) if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a'); return s; }
-inline size_t bestImage(const std::vector<std::string>& titles, const std::string& query) {
+inline size_t bestImage(const std::vector<std::string>& titles, const std::string& query, int* scoreOut = nullptr,
+                        size_t* wordsOut = nullptr) {
   std::vector<std::string> words;
   std::string w;
   for (char c : lower(query) + " ") {
@@ -42,6 +43,20 @@ inline size_t bestImage(const std::vector<std::string>& titles, const std::strin
       if (t.find(bad) != std::string::npos) { --score; break; }
     if (score > bestScore) { bestScore = score; best = i; }
   }
+  if (scoreOut) *scoreOut = bestScore;
+  if (wordsOut) *wordsOut = words.size();
   return best;
 }
+// v122: only show a candidate automatically when its title contains a query word. On 2026-12-14 Commons search was
+// overloaded and the top hit for "Eiffel Tower" was an unrelated picture that appeared on the screen anyway.
+inline bool autoShow(int bestScore, size_t queryWords) { return queryWords == 0 || bestScore >= 1; }
+// v122: Wikimedia answers errors as JSON ({"error":{"code":...}}), which parsed fine and read as "no results".
+inline const char* apiError(const std::string& code) {
+  if (code.find("too-busy") != std::string::npos || code == "maxlag" || code.find("ratelimit") != std::string::npos)
+    return "wikimedia_busy";
+  return "wikimedia_api_error";
+}
+constexpr const char* kBusyMessage =
+    "Wikimedia search is overloaded right now (their side, not the robot). Do not retry now; tell the user briefly to "
+    "ask again in a minute or two.";
 }

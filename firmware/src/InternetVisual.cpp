@@ -85,8 +85,14 @@ static bool json(const String& url, JsonDocument& doc, String& error) {
   uint8_t* bytes = nullptr; size_t size = 0;
   if (!fetch(url, false, bytes, size, error)) return false;
   bool ok = !deserializeJson(doc, bytes, size); free(bytes);
-  if (!ok) error = "invalid_source_json";
-  return ok;
+  if (!ok) { error = "invalid_source_json"; return false; }
+  if (!doc["error"].isNull()) {  // v122: an API error is not "no results"
+    const char* code = doc["error"]["code"] | "";
+    error = InternetPolicy::apiError(code);
+    Serial.printf("InternetVisual: api_error code=%s\n", code);
+    return false;
+  }
+  return true;
 }
 static bool perform(const String& name, JsonVariantConst args, JsonDocument& response,
                     uint8_t*& preparedJpeg, size_t& preparedSize) {
@@ -112,7 +118,11 @@ static bool perform(const String& name, JsonVariantConst args, JsonDocument& res
     String language = args["language"] | "sv";
     if (language != "sv" && language != "en") { response["error"] = "language_must_be_sv_or_en"; return false; }
     String url = "https://" + language + ".wikipedia.org/w/api.php?action=query&generator=search&gsrnamespace=0&gsrlimit=3&prop=extracts%7Cinfo&exintro=1&explaintext=1&exchars=1200&inprop=url&format=json&gsrsearch=" + encoded(query);
-    if (!json(url, doc, error)) { response["error"] = error; return false; }
+    if (!json(url, doc, error)) {
+      response["error"] = error;
+      if (error == "wikimedia_busy") response["message"] = InternetPolicy::kBusyMessage;
+      return false;
+    }
     auto results = response["results"].to<JsonArray>();
     for (JsonPairConst p : doc["query"]["pages"].as<JsonObjectConst>()) {
       auto entry = results.add<JsonObject>(); entry["title"] = p.value()["title"];
@@ -126,7 +136,11 @@ static bool perform(const String& name, JsonVariantConst args, JsonDocument& res
     count = 0; candidateDoc.clear();
     JsonArray cache = candidateDoc["c"].to<JsonArray>();
     String url = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiurlwidth=320&format=json&gsrsearch=" + encoded(query + " filemime:image/jpeg");
-    if (!json(url, doc, error)) { response["error"] = error; return false; }
+    if (!json(url, doc, error)) {
+      response["error"] = error;
+      if (error == "wikimedia_busy") response["message"] = InternetPolicy::kBusyMessage;
+      return false;
+    }
     auto results = response["images"].to<JsonArray>();
     for (JsonPairConst p : doc["query"]["pages"].as<JsonObjectConst>()) {
       auto info = p.value()["imageinfo"][0]; String mime = info["mime"] | "";
@@ -150,9 +164,12 @@ static bool perform(const String& name, JsonVariantConst args, JsonDocument& res
     // second Live close + reconnect (Eiffel test 2026-12-09: 12.8 s to first sound with two handoffs).
     std::vector<std::string> titles;
     for (size_t i = 0; i < count; ++i) titles.push_back(std::string((const char*)(cache[i]["title"] | "")));
-    const size_t best = InternetPolicy::bestImage(titles, std::string(query.c_str()));
+    int bestScore = 0; size_t queryWords = 0;
+    const size_t best = InternetPolicy::bestImage(titles, std::string(query.c_str()), &bestScore, &queryWords);
     uint8_t* bytes = nullptr; size_t size = 0; String showError;
-    if (fetch(String(cache[best]["url"] | ""), true, bytes, size, showError)) {
+    if (!InternetPolicy::autoShow(bestScore, queryWords)) {
+      response["display_error"] = "no_title_matches_query_not_shown";  // Gemini picks from the descriptions or says so
+    } else if (fetch(String(cache[best]["url"] | ""), true, bytes, size, showError)) {
       preparedJpeg = bytes; preparedSize = size;  // drawn by takeResult on the main task
       response["displayed_image_id"] = best;
     } else {
