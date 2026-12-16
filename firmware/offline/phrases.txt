@@ -1,0 +1,37 @@
+# Local English commands (American pronunciation). One "action|phrase" per line, lower case, numbers as words.
+# The first phrase of each action is the one the robot's test asks for.
+# Build the SD card files with: node tools/offline-pack.mjs (see the top of that file).
+time|what time is it
+time|what's the time
+time|tell me the time
+time|do you know what time it is
+date|what's the date
+date|what's today's date
+date|what day is it
+timer:1|set a timer for one minute
+timer:2|set a timer for two minutes
+timer:3|set a timer for three minutes
+timer:5|set a timer for five minutes
+timer:10|set a timer for ten minutes
+timer:15|set a timer for fifteen minutes
+timer:20|set a timer for twenty minutes
+timer:30|set a timer for thirty minutes
+timer_stop|stop the timer
+timer_stop|cancel the timer
+todos|show my to do list
+todos|what's on my to do list
+todos|what's on my list
+joke|tell me a joke
+joke|say something funny
+dance|do a little dance
+dance|dance for me
+good_night|good night
+good_night|go to sleep
+volume_up|turn up the volume
+volume_up|volume up
+volume_up|turn it up
+volume_down|turn down the volume
+volume_down|volume down
+volume_down|turn it down
+help|what can you do
+help|show me the commands

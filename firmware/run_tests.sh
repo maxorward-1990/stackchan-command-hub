@@ -51,6 +51,7 @@ py_test fw $F tests/v117_wiring.py
 py_test fw $F tests/v120_wiring.py
 py_test fw $F tests/v121_wiring.py
 py_test fw $F tests/v122_wiring.py
+py_test fw $F tests/v123_wiring.py
 py_test fw $F tests/wake_dma_v76.py $F
 py_test fw $F tests/wake_threshold_v72.py $F
 py_test fw $F tests/v120_wake_fallback.py $F

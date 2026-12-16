@@ -1,0 +1,80 @@
+# Round 3 tuning (2026-12-16): send after 'offline on' with tools/robot-log.ps1 send -CommandFile <this file> -Sequential
+# Lost on 'offline off'/restart. The GET lines only pace the USB line. Phrases: 46 on SD -> 84.
+offline add time|do you know what time it is|Do Yo Nb WcT TiM gD gZ
+GET /api/apps
+offline add timer:1|set a timer for one minute|SfD c TiMk FeR WcN MgNcT
+GET /api/apps
+offline add timer:1|set a timer for one minute|SfD c TiMk Fk WcN MgNcT
+GET /api/apps
+offline add timer:2|set a timer for two minutes|SfD c TiMk FeR To MgNcTS
+GET /api/apps
+offline add timer:2|set a timer for two minutes|SfD c TiMk Fk To MgNcTS
+GET /api/apps
+offline add timer:3|set a timer for three minutes|SfD c TiMk FeR vRm MgNcTS
+GET /api/apps
+offline add timer:3|set a timer for three minutes|SfD c TiMk Fk vRm MgNcTS
+GET /api/apps
+offline add timer:5|set a timer for five minutes|SfD c TiMk FeR FiV MgNcTS
+GET /api/apps
+offline add timer:5|set a timer for five minutes|SfD c TiMk Fk FiV MgNcTS
+GET /api/apps
+offline add timer:10|set a timer for ten minutes|SfD c TiMk FeR TfN MgNcTS
+GET /api/apps
+offline add timer:10|set a timer for ten minutes|SfD c TiMk Fk TfN MgNcTS
+GET /api/apps
+offline add timer:15|set a timer for fifteen minutes|SfD c TiMk FeR FgFTmN MgNcTS
+GET /api/apps
+offline add timer:15|set a timer for fifteen minutes|SfD c TiMk Fk FgFTmN MgNcTS
+GET /api/apps
+offline add timer:20|set a timer for twenty minutes|SfD c TiMk FeR TWfNm MgNcTS
+GET /api/apps
+offline add timer:20|set a timer for twenty minutes|SfD c TiMk Fk TWfNm MgNcTS
+GET /api/apps
+offline add timer:30|set a timer for thirty minutes|SfD c TiMk FeR vkDm MgNcTS
+GET /api/apps
+offline add timer:30|set a timer for thirty minutes|SfD c TiMk Fk vkDm MgNcTS
+GET /api/apps
+offline add todos|show my to do list|sb Mi Dc Do LgST
+GET /api/apps
+offline add todos|what's on my to do list|WcTS nN Mi Dc Do LgST
+GET /api/apps
+offline add dance|do a little dance|Do c LgDcL DaNS
+GET /api/apps
+offline add good_night|go to sleep|Gb Dc SLmP
+GET /api/apps
+offline add volume_up|turn it up|TkN gD cP
+GET /api/apps
+offline add date|what's the date|WcTS jc Dd
+GET /api/apps
+offline add date|what's today's date|WcTS TcDdZ Dd
+GET /api/apps
+offline add date|what's the date|WcTS jc DdD
+GET /api/apps
+offline add date|what's today's date|WcTS TcDdZ DdD
+GET /api/apps
+offline add date|what's the date|WnTS jc DdT
+GET /api/apps
+offline add date|what's the date|WgTS jc DdT
+GET /api/apps
+offline add date|what's the date|WcS jc DdT
+GET /api/apps
+offline add date|what's the date|WcTS jm DdT
+GET /api/apps
+offline add date|what's the date|WcTS jcDdT
+GET /api/apps
+offline add date|what's the date|jc DdT
+GET /api/apps
+offline add timer:20|set a timer for twenty minutes|SfD c TiMk Fk TWfNm MgNgTS
+GET /api/apps
+offline add timer:20|set a timer for twenty minutes|SfD c TiMk Fk TWcNm MgNgTS
+GET /api/apps
+offline add timer:20|set a timer for twenty minutes|SfD c TiMk Fk TWfNTm MgNgTS
+GET /api/apps
+offline add timer:30|set a timer for thirty minutes|SfD c TiMk Fk vkDm MgNgTS
+GET /api/apps
+offline add timer:30|set a timer for thirty minutes|SfD c TiMk Fk vkTm MgNgTS
+GET /api/apps
+offline add timer:5|set a timer for five minutes|SfD c TiMk Fk FiV MgNgTS
+GET /api/apps
+offline core 1
+offline threshold 20

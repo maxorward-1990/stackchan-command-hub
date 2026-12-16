@@ -43,7 +43,9 @@ static constexpr const char* kNfcUrl = "https://maxorward-1990.github.io/stackch
 #include "FaceImages.h"
 #include "Profiles.h"
 #include "MicroWake.h"
+#include "OfflineVoice.h"
 static void serialHelp();
+static bool robotBusy();
 static void setupMenuAndBluetooth();
 static String routeApi(bool post, const String& path, const String& body);
 class SelectedStorage : public fs::FS {
@@ -326,6 +328,7 @@ void setup() {
   bool sd_ok = SD.begin(GPIO_NUM_4, SPI, 25000000);
   Serial.printf("Firmware: %s\n", kFirmwareVersion);
   Serial.printf("SD status: %s\n", sd_ok ? "ok (extra space: photos, app import)" : "missing");
+  OfflineVoice::begin(sd_ok);  // v123: local English commands (off until "offline on")
   RingLog::begin(sd_ok);  // v100 (task 13): key events on SD when a card is present
   // v87: settings, memory and apps always live in internal LittleFS; an SD card is only extra space.
   // (Before v87 a card at boot replaced all storage, so Wi-Fi and keys seemed lost.)
@@ -468,7 +471,7 @@ static void serialHelp() {
     RingLog::note("[BOOT] senaste omstart: %s (%d)%s firmware=%s\n", ResetReasonPolicy::name(rr), rr,
                   ResetReasonPolicy::unexpected(rr) ? " – OVÄNTAD" : "", kFirmwareVersion);
   }
-  Serial.println("CMD: help | status | mic | search <fraga> | say <text> | listen | stop | api [#id] GET|POST /api/... [json]  ([TID]-rader = svarstider i ms)");
+  Serial.println("CMD: help | status | offline on/off/listen/test | mic | search <fraga> | say <text> | listen | stop | api [#id] GET|POST /api/... [json]  ([TID]-rader = svarstider i ms)");
 }
 static void serialMicTest() {
   if (gemini.isReady() || gemini.isRecording() || gemini.isSpeaking()) {
@@ -530,6 +533,11 @@ static void handleSerialCommand(const String& line) {
     case Verb::Perf:
       PerfMonitor::setEnabled(c.arg == "on");
       Serial.printf("CMD perf: %s\n", PerfMonitor::enabled() ? "on" : "off");
+      return;
+    case Verb::Offline:
+      g_last_human_activity_ms = millis();
+      if (c.arg != "off" && c.arg != "stop" && c.arg != "status" && robotBusy()) { Serial.println("CMD offline: robot busy"); return; }
+      OfflineVoice::command(c.arg.c_str());
       return;
     case Verb::HeapMap:
       Serial.setTxTimeoutMs(kApiReplyTxTimeoutMs);  // a host is reading: wait for buffer space, never drop lines
@@ -801,7 +809,7 @@ void loop() {
     static uint32_t pendingSinceMs = 0;
     if (const int alarm = FocusApp::takeAlarm()) { pendingAlarm = alarm; pendingSinceMs = millis(); }
     if (pendingAlarm && !AlarmCue::active()) {
-      if (AlarmPolicy::canPlay(gemini.isRecording(), gemini.isSpeaking() || M5.Speaker.isPlaying(), gemini.isConnecting(),
+      if (AlarmPolicy::canPlay(gemini.isRecording() || OfflineVoice::busy(), gemini.isSpeaking() || M5.Speaker.isPlaying(), gemini.isConnecting(),
                                AudioDiagnostics::busy(), CameraStream::active())) {
         AlarmCue::start(pendingAlarm == 2); pendingAlarm = 0;
       } else if (!AlarmPolicy::keepWaiting(millis() - pendingSinceMs)) {
@@ -811,9 +819,14 @@ void loop() {
     AlarmCue::loop();
   }
   stallMark("desk_focus");
-  RobotApps::loop(robotBusy());
+  RobotApps::loop(robotBusy() || OfflineVoice::busy());
+  {  // v123: a Gemini start, diagnostics, menu, camera or an app ends a local command window
+    const bool othersMic = gemini.isConnecting() || gemini.isRecording() || gemini.continuousConversation() || gemini.canInterrupt() || AudioDiagnostics::busy();
+    OfflineVoice::loop(othersMic, robotBusy() || RobotApps::running() || AlarmCue::active());
+    if (OfflineVoice::busy()) g_last_human_activity_ms = millis();
+  }
   stallMark("apps");
-  emotion.loop();
+  if (!OfflineVoice::listening()) emotion.loop();  // v123: drawing competes with the recognizer for PSRAM
   stallMark("emotion");
   { PerfMonitor::Scope timing(PerfMonitor::Services);
     servoGestures.loop();
@@ -987,7 +1000,7 @@ void loop() {
         !gemini.isReady() && !gemini.isConnecting() && !gemini.canInterrupt() &&
         !gemini.isRecording() && !gemini.isSpeaking() && !M5.Speaker.isPlaying() &&
         !servoGestures.active() && !M5StackChan.Motion.isMoving() && !TouchMenu::active() && !CameraStream::active() &&
-        !AudioDiagnostics::busy() && !WebResearch::busy() && !InternetVisual::busy() && !SmartHome::busy();
+        !AudioDiagnostics::busy() && !WebResearch::busy() && !InternetVisual::busy() && !SmartHome::busy() && !OfflineVoice::busy();
     const uint32_t guardNow = millis();
     if (!safeIdle) {
       memoryGuard.poll(guardNow, false, 0, 0); // reset persistence without heap scans
@@ -1009,7 +1022,7 @@ void loop() {
     wake_conv_was = busy;
     WakeWordPolicy::Inputs w;
     w.enabled = Personality::get().wakeWord; w.modelReady = WakeWord::available();
-    w.recording = gemini.isRecording(); w.speaking = gemini.isSpeaking() || M5.Speaker.isPlaying() || AlarmCue::active();
+    w.recording = gemini.isRecording() || OfflineVoice::busy(); w.speaking = gemini.isSpeaking() || M5.Speaker.isPlaying() || AlarmCue::active();
     w.conversation = busy || gemini.isConnecting(); w.camera = CameraStream::active(); w.menu = TouchMenu::active();
     w.diagnostics = AudioDiagnostics::busy() || servoGestures.active() || M5StackChan.Motion.isMoving() || memoryGuard.pauseWake(guardNow) ||
                     gemini.reactionMotionPending();  // v92: no wake-word start between a goodbye face and its nod (v107: face restore does not wait)
@@ -1081,6 +1094,12 @@ void loop() {
   if (AudioDiagnostics::busy()) touched = false;
   // While streaming, a tap on the robot ends the stream (physical privacy override).
   if (touched && CameraStream::active()) { CameraStream::requestStop(); touched = false; }
+  if (touched && OfflineVoice::enabled()) {  // v123: local commands instead of Gemini while switched on
+    DeskApp::stopFullscreen(); FocusApp::leaveFullscreen(); ScreenImage::clear();
+    g_last_human_activity_ms = millis();
+    if (!robotBusy() && !RobotApps::running()) OfflineVoice::trigger();
+    touched = false;
+  }
   if (touched) {
     DeskApp::stopFullscreen(); FocusApp::leaveFullscreen();
     g_last_human_activity_ms = millis();

@@ -4,7 +4,7 @@
 // Pure parser for the USB serial debug console (testable on the host).
 namespace SerialCommandPolicy {
 inline constexpr size_t maxLineBytes = 6144;  // api lines carry prompt/runtime JSON
-enum class Verb { None, Help, Status, Mic, Search, Say, Listen, Stop, Api, Perf, HeapMap, Unknown };
+enum class Verb { None, Help, Status, Mic, Search, Say, Listen, Stop, Api, Perf, HeapMap, Offline, Unknown };
 struct Command { Verb verb = Verb::None; std::string arg; std::string method, path, body; std::string id; };
 inline std::string trim(const std::string& s) {
   size_t a = s.find_first_not_of(" \t\r\n"); if (a == std::string::npos) return "";
@@ -26,6 +26,15 @@ inline Command parse(const std::string& raw) {
   else if (verb == "stop") c.verb = Verb::Stop;
   else if (verb == "perf") c.verb = (c.arg == "on" || c.arg == "off") ? Verb::Perf : Verb::Unknown;
   else if (verb == "heapmap") c.verb = Verb::HeapMap;  // v121: optional arg = smallest used block to list
+  else if (verb == "offline") {  // v123: local English commands: on | off | status | listen | stop | test [rounds] | bench 0-2 | add action|phrase|phonemes
+    bool ok = c.arg == "on" || c.arg == "off" || c.arg == "status" || c.arg == "listen" || c.arg == "stop" || c.arg == "test";
+    if (c.arg.compare(0, 5, "test ") == 0 && c.arg.size() <= 7) ok = c.arg.find_first_not_of("0123456789", 5) == std::string::npos;
+    if (c.arg == "record" || c.arg == "replay" || c.arg == "erase" || c.arg == "core 0" || c.arg == "core 1") ok = true;  // SD test clips
+    if (c.arg.compare(0, 10, "threshold ") == 0 && c.arg.size() >= 11 && c.arg.size() <= 13) ok = c.arg.find_first_not_of("0123456789", 10) == std::string::npos;
+    if (c.arg == "bench 0" || c.arg == "bench 1" || c.arg == "bench 2") ok = true;  // MultiNet loader mode speed
+    if (c.arg.compare(0, 4, "add ") == 0 && c.arg.size() > 4 && c.arg.size() <= 160) ok = true;  // one more commands.txt line until reboot
+    c.verb = ok ? Verb::Offline : Verb::Unknown;
+  }
   else if (verb == "api") {
     // api [#id] <GET|POST> </api/path> [json body]
     std::string rest = c.arg;
