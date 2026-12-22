@@ -288,6 +288,15 @@ void EmotionController::setLed(uint8_t index, uint8_t r, uint8_t g, uint8_t b) {
   M5StackChan.setRgbColor(index, r, g, b);
 }
 
+void EmotionController::listeningRing(int lit) {
+  if (ledOverride_ != LedOverride::Auto) return;  // the owner's own LED choice wins
+  for (int i = 0; i < kLedCount; ++i) {
+    const bool on = lit > 0 ? i < lit : lit < 0 && i == -1 - lit;
+    setLed(static_cast<uint8_t>(i), 0, on ? 70 : 0, on ? 150 : 0);
+  }
+  refresh();
+}
+
 void EmotionController::setAll(uint8_t r, uint8_t g, uint8_t b) {
   for (uint8_t i = 0; i < kLedCount; ++i) setLed(i, r, g, b);
 }

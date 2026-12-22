@@ -14,6 +14,8 @@ class EmotionController {
   // Manual LED override from Command Hub; "auto" hands LEDs back to emotions.
   bool setLedOverride(const String& mode, uint8_t r, uint8_t g, uint8_t b);
   const char* ledOverrideName() const;
+  /** v123 offline listening sign, LEDs only (no face draw): lit > 0 = that many LEDs, lit < 0 = only LED -1-lit; 0 = off. */
+  void listeningRing(int lit);
   void forceRedraw() { lastFaceMs_ = 0; imageDirty_ = true; invalidateFaceCopy(); renderFace(); }
   // v106: call after drawing on the LCD outside the face renderer, so the next face frame is pushed whole.
   static void invalidateFaceCopy();

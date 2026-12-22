@@ -21,6 +21,22 @@ constexpr uint32_t kCueMs = 90;
 constexpr uint32_t kShowMs = 3500;
 constexpr uint32_t kBetweenRoundsMs = 1500;
 constexpr int kMaxTestRounds = 60;
+// Tuned live 2026-12-16 (22/24 at ~1 m): worker on core 1 (30-40 ms per 32 ms chunk vs 45-57 on core 0) and detection
+// threshold 0.020 (0.005 gave two mix-ups in 24 clips). USB "offline core"/"offline threshold" still override until off.
+constexpr int kWorkerCore = 1;
+constexpr int kThresholdMilli = 20;
+constexpr uint32_t kLedStepMs = 250;      // listening sign: LED ring repainted this often (the face is not redrawn)
+
+/** Listening sign on the LED ring: lit LEDs count down the window; after it, -1 - index of one LED that circles
+ *  while the recognizer catches up. */
+inline int listeningLeds(uint32_t elapsedMs, uint32_t windowMs, int count) {
+  if (count <= 0) return 0;
+  if (elapsedMs < windowMs) {
+    const int lit = int((uint64_t(windowMs - elapsedMs) * count + windowMs - 1) / windowMs);
+    return lit < 1 ? 1 : lit > count ? count : lit;
+  }
+  return -1 - int((elapsedMs - windowMs) / kLedStepMs % uint32_t(count));
+}
 
 /** First 16 bytes of models.bin and of the flash copy (little endian). */
 struct Header { uint32_t magic = 0, bytes = 0, crc = 0, reserved = 0; };

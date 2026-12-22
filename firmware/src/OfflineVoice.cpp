@@ -76,7 +76,8 @@ constexpr const char* kClipDir = "/offline/test";
 constexpr int kClipCaptures = 31;           // 5 s
 constexpr size_t kClipHeader = sizeof(Phrase::action) + sizeof(Phrase::text);
 bool recordOnly = false;
-int workerCore = 0;
+int workerCore = kWorkerCore;
+uint32_t ledShown = 0;
 void clipPath(int i, char* out, size_t cap) { std::snprintf(out, cap, "%s/%02d.pcm", kClipDir, i); }
 
 // --- test ---
@@ -229,6 +230,9 @@ bool load(const Header& h) {
     Serial.printf("[OFFLINE] commands added=%d of %d rejected=%d\n", added, phraseCount, errors ? errors->num : 0);
     unload(); return fail("fraserna godkandes inte");
   }
+  // After the phrases, as the live tuning did (USB "offline threshold" still overrides until off/reboot).
+  Serial.printf("[OFFLINE] threshold=%.3f result=%d core=%d\n", kThresholdMilli / 1000.0f,
+                mn->set_det_threshold(model, kThresholdMilli / 1000.0f), workerCore);
   captureSlots = int(kListenMs * 16 / (uint32_t(chunk) * kChunksPerCapture)) + 2;
   pcm = static_cast<int16_t*>(heap_caps_malloc(size_t(captureSlots) * kChunksPerCapture * chunk * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (!pcm) { unload(); return fail("ljudbuffert"); }
@@ -294,6 +298,7 @@ void startCue() {
   M5.Speaker.setVolume(volume); M5.Speaker.setAllChannelVolume(volume);
   M5.Speaker.tone(1320, kCueMs, 0);
   emotion.setEmotion("listening");
+  if (!testRounds) show("Listening...", kListenMs + 1500);  // drawn now; the face then stands still while listening
   state = State::Cue; since = millis();
 }
 bool startWorker();
@@ -305,6 +310,8 @@ void startListening() {
     M5.Mic.end(); state = State::Ready; testRounds = 0; emotion.setEmotion("neutral"); fail("igenkanningen startade inte"); return;
   }
   lastPass = since = millis();
+  ledShown = 0;
+  emotion.listeningRing(listeningLeds(0, kListenMs, 12));
   state = State::Listening;
   Serial.println("[OFFLINE] listening");
 }
@@ -402,6 +409,10 @@ void listenStep() {
   const uint32_t now = millis();
   if (now - lastPass > maxGap) maxGap = now - lastPass;
   lastPass = now;
+  if (!recordOnly && now - since - ledShown >= kLedStepMs) {  // sign of life: the ring counts the window down
+    ledShown = now - since;
+    emotion.listeningRing(listeningLeds(ledShown, kListenMs, 12));
+  }
   while (pending > 0 && static_cast<int>(M5.Mic.isRecording()) < pending) {
     --pending; ++captured;
     readyChunks.store(captured * kChunksPerCapture, std::memory_order_release);

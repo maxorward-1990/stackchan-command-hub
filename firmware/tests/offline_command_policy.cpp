@@ -30,6 +30,12 @@ int main() {
   x = h; assert(sameModel(h, x)); x.crc = 8; assert(!sameModel(h, x));
   assert(mayWrite(true, false, false) && !mayWrite(false, false, false) && !mayWrite(true, true, false) && !mayWrite(true, false, true));
 
+  assert(listeningLeds(0, 7000, 12) == 12 && listeningLeds(6999, 7000, 12) == 1 && listeningLeds(3500, 7000, 12) == 6);
+  assert(listeningLeds(7000, 7000, 12) == -1 && listeningLeds(7000 + kLedStepMs, 7000, 12) == -2);
+  assert(listeningLeds(7000 + 12 * kLedStepMs, 7000, 12) == -1 && listeningLeds(10, 7000, 0) == 0);
+  for (uint32_t t = 0; t < 20000; t += 37) { const int v = listeningLeds(t, 7000, 12); assert(v != 0 && v >= -12 && v <= 12); }
+  assert(kWorkerCore == 1 && kThresholdMilli == 20);
+
   Score s;
   for (int i = 0; i < 9; ++i) s.add(1, 1);
   assert(!s.passed());

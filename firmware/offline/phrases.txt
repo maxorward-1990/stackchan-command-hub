@@ -35,3 +35,21 @@ volume_down|volume down
 volume_down|turn it down
 help|what can you do
 help|show me the commands
+
+# Extra pronunciations measured live 2026-12-16 (firmware/offline/tuning-2026-12-16.txt): together 84 lines, 22/24 at ~1 m.
+date|what's the date|WcS jc DdT
+date|what's the date|WcTS jc Dd
+date|what's the date|WcTS jc DdD
+date|what's the date|WcTS jcDdT
+date|what's the date|WcTS jm DdT
+date|what's the date|WgTS jc DdT
+date|what's the date|WnTS jc DdT
+date|what's the date|jc DdT
+date|what's today's date|WcTS TcDdZ Dd
+date|what's today's date|WcTS TcDdZ DdD
+timer:20|set a timer for twenty minutes|SfD c TiMk Fk TWcNm MgNgTS
+timer:20|set a timer for twenty minutes|SfD c TiMk Fk TWfNTm MgNgTS
+timer:20|set a timer for twenty minutes|SfD c TiMk Fk TWfNm MgNgTS
+timer:30|set a timer for thirty minutes|SfD c TiMk Fk vkDm MgNgTS
+timer:30|set a timer for thirty minutes|SfD c TiMk Fk vkTm MgNgTS
+timer:5|set a timer for five minutes|SfD c TiMk Fk FiV MgNgTS

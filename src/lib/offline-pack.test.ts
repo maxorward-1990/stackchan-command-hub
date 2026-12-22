@@ -24,6 +24,8 @@ describe("offline-pack", () => {
   });
   it("adds the reduced American variant", () => {
     expect(buildCommands("x|to me", dict)).toEqual(["x|to me|To Mm", "x|to me|Tc Mm"]);
+    expect(buildCommands("x|to me\nx|to me|Tc Mm\nx|to me|Tm Mm", dict)).toEqual(["x|to me|To Mm", "x|to me|Tc Mm", "x|to me|Tm Mm"]);
+    expect(() => buildCommands("x|to me|Tm Mm", dict)).toThrow();
   });
   it("flaps T like casual American speech, also across words", () => {
     expect(casual(["S EH1 T", "AH0"])).toEqual(["S EH1 D", "AH0"]);
@@ -63,6 +65,6 @@ describe("offline-pack", () => {
     const words = readFileSync("firmware/offline/phrases.txt", "utf8")
       .split(/\r?\n/)
       .filter((l) => l && !l.startsWith("#"));
-    for (const l of words) expect(l).toMatch(/^[a-z][a-z0-9_:]{0,22}\|[a-z' ]{1,62}$/);
+    for (const l of words) expect(l).toMatch(/^[a-z][a-z0-9_:]{0,22}\|[a-z' ]{1,62}(\|[A-Za-z][A-Za-z ]{0,61})?$/);
   });
 });

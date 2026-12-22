@@ -104,6 +104,14 @@ export function buildCommands(phrasesText, dict) {
   phrasesText.split(/\r?\n/).forEach((raw, i) => {
     const line = raw.trim();
     if (!line || line.startsWith("#")) return;
+    // "action|phrase|phonemes": an extra pronunciation measured on the robot (MultiNet letters), kept as written.
+    const extra = /^([a-z][a-z0-9_:]{0,22})\|([a-z' ]{1,62})\|([A-Za-z][A-Za-z ]{0,61})$/.exec(line);
+    if (extra) {
+      if (!seen.has(extra[2])) throw new Error(`Rad ${i + 1}: extra uttal för en fras som inte finns ovanför`);
+      const l = `${extra[1]}|${extra[2]}|${extra[3]}`;
+      if (!out.includes(l)) out.push(l);
+      return;
+    }
     const m = /^([a-z][a-z0-9_:]{0,22})\|([a-z' ]{1,62})$/.exec(line);
     if (!m)
       throw new Error(`Rad ${i + 1}: skriv "åtgärd|fras" med små bokstäver och siffror som ord`);
