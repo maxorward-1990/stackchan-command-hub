@@ -211,6 +211,7 @@ String applyIndex(int i, const char* source) {
   else look.to<JsonObject>();
   if (look["wake_model"].isNull()) look["wake_model"] = "";
   if (look["wake_cutoff_milli"].isNull()) look["wake_cutoff_milli"] = 0;
+  if (look["content_mode"].isNull()) look["content_mode"] = "standard";  // v123: no profile inherits "free" from the previous one
   { const String e = Personality::update(look.as<JsonVariantConst>()); if (e.length()) warn += " look=" + e; }
   facesTo(g_ids[i]);
   saveActive(g_ids[i]);

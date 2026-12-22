@@ -16,6 +16,15 @@ assert off.index('if (!joinWorker())') < off.index('mn->destroy(model)')
 # Voice clips are written only in the explicit "record" round.
 assert off.count('saveClip()') == 2 and off.index('if (recordOnly && captured >= kClipCaptures)') < off.index('const bool ok = saveClip();')
 assert off.count('recordOnly = true') == 1 and off.index('!std::strcmp(arg, "record")') < off.index('recordOnly = true')
+# The fixed safety limits are the last, unconditional text in every Live setup; overflow fails closed.
+live = src('GeminiLiveProbe.cpp')
+rule = live.index('\n  instruction += SafetyPolicy::kHardLimits;')
+assert live.count('SafetyPolicy::kHardLimits') == 1 and live.rindex('instruction +=') == rule + 3
+assert live.index('instruction += SafetyPolicy::kFreeMode;') < rule
+pers, prof = src('Personality.cpp'), src('Profiles.cpp')
+assert 'SafetyPolicy::parseContentMode(in["content_mode"]' in pers and 'o["content_mode"]' in pers
+assert prof.index('look["content_mode"] = "standard"') < prof.index('Personality::update(look.as<JsonVariantConst>())')
+assert rule < live.index('if (!instruction.ok())') < live.index('sys["parts"][0]["text"] = instruction.c_str();')
 # Phoneme variants need unique strings, or the library drops them.
 assert 'phrases[i].phonemes, phrases[i].phonemes) == ESP_OK' in off
 # One owner of the mic: wake word, alarm, apps and the idle guard wait; a Gemini start ends the command window.

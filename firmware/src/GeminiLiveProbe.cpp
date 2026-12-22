@@ -31,6 +31,7 @@
 #include "RingLog.h"
 #include "WsTransportPolicy.h"
 #include "LiveSetupPolicy.h"
+#include "SafetyPolicy.h"
 #include "LiveSetupMemory.h"
 #include "WakeWord.h"
 #include "SearchHandoffMemory.h"
@@ -692,6 +693,8 @@ void GeminiLiveProbe::sendSetup() {
   instruction += " For current time/date questions call get_current_time each time; default to Europe/Stockholm if no place is given. Never treat web search snippets or this session-start timestamp as the current time. If clock/zone is unavailable, say so. ";
   instruction += "\nACTIVE LANGUAGE SETTING (takes precedence over language instructions in profiles, history and tools): ";
   instruction += SpeechPolicy::languageInstruction(speech_languages_.c_str());
+  if (Personality::get().freeContent) instruction += SafetyPolicy::kFreeMode;  // per profile; the hard limits still follow
+  instruction += SafetyPolicy::kHardLimits;  // always last, for every profile; an overflow below ends the session instead of dropping it
   Serial.printf("GeminiLive: speech_languages=%s (model instruction, not a guaranteed transcription filter)\n", speech_languages_.c_str());
   if (!instruction.ok()) {
     last_error_ = "setup_instruction_psram_or_size_failed";

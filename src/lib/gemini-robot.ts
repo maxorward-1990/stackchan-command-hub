@@ -146,6 +146,8 @@ export interface Personality {
   google_search?: boolean; live_resume?: boolean;
   /** v112: owner-trained microWakeWord model in /wake ("" = WakeNet "Hi Stack Chan"); cutoff 0 = the manifest's. */
   wake_model?: string; wake_cutoff_milli?: number;
+  /** v123: per profile; "free" allows a rough tone. The firmware's fixed safety limits apply in both. */
+  content_mode?: "standard" | "free";
   led: Record<PersonalityState, LedSetting>; eye: Record<PersonalityState, string>;
 }
 export interface TodoItem { id: number; text: string; done: boolean }

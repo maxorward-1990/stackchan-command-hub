@@ -37,6 +37,13 @@ describe("task 17 personality profiles", () => {
     expect(applyLook({ ...robot, wake_model: "" }, { wake_model: "jarvis" }).wake_model).toBe("jarvis");
     expect(applyLook(robot, { subtitles: true })).not.toHaveProperty("wake_model");  // v111 firmware lacks the key
   });
+  it("v123: the content mode belongs to the profile and falls back to standard", () => {
+    const v123 = { ...robot, content_mode: "free" as const };
+    expect(pickLook(v123)).toMatchObject({ content_mode: "free" });
+    expect(applyLook(v123, { subtitles: true }).content_mode).toBe("standard");
+    expect(applyLook({ ...v123, content_mode: "standard" as const }, { content_mode: "free" }).content_mode).toBe("free");
+    expect(applyLook(robot, { content_mode: "free" })).not.toHaveProperty("content_mode");  // older firmware lacks the key
+  });
   it("does not add settings the robot's firmware lacks", () => {
     const { proximity_control: _a, proximity_threshold: _b, ...old } = robot;
     const next = applyLook({ ...robot }, { proximity_control: true }, old);

@@ -1,4 +1,5 @@
 #include "Personality.h"
+#include "SafetyPolicy.h"
 using namespace PersonalityPolicy;
 namespace {
 constexpr const char* kPath = "/personality.json";
@@ -52,6 +53,9 @@ String apply(JsonVariantConst in, Settings& s) {
   if (!in["wake_cutoff_milli"].isNull()) {
     if (!in["wake_cutoff_milli"].is<long>() || !MicroWakePolicy::validCutoffMilli(in["wake_cutoff_milli"].as<long>())) return "invalid_wake_cutoff";
     s.wakeCutoffMilli = in["wake_cutoff_milli"].as<long>();
+  }
+  if (!in["content_mode"].isNull()) {  // v123: profile look key
+    if (!in["content_mode"].is<const char*>() || !SafetyPolicy::parseContentMode(in["content_mode"].as<const char*>(), s.freeContent)) return "invalid_content_mode";
   }
   if (!in["start_backlog_speed"].isNull()) {
     if (!in["start_backlog_speed"].is<long>() || !ConversationStartPolicy::validBacklogSpeed(in["start_backlog_speed"].as<long>())) return "invalid_backlog_speed";
@@ -110,6 +114,7 @@ void toJson(JsonObject o) {
   o["google_search"] = g.googleSearch;
   o["live_resume"] = g.liveResume;
   o["sd_log"] = g.sdLog;
+  o["content_mode"] = g.freeContent ? SafetyPolicy::kFree : SafetyPolicy::kStandard;
   JsonObject led = o["led"].to<JsonObject>();
   JsonObject eye = o["eye"].to<JsonObject>();
   for (uint8_t i = 0; i < StateCount; ++i) {

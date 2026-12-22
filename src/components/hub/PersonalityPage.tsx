@@ -248,6 +248,11 @@ export function PersonalityPage() {
           <div className="space-y-1"><Label htmlFor="profile-system">Instruktioner</Label>
             <p className="text-xs text-muted-foreground">Regler och kunskap: hur långa svaren ska vara, vad den ska undvika, vad den ska veta om dig.</p>
             <Textarea id="profile-system" rows={6} value={sys} onChange={(e) => setSys(e.target.value)} /></div>
+          {typeof raw?.content_mode === "string"
+            ? <div className="rounded-md border p-3"><Toggle id="content_mode" label="Fritt läge"
+                hint="På: får svära, vara elak, rå och provocerande, ha mörk humor och spela onda karaktärer utan att mildra. Av: som vanligt. I båda lägena gäller robotens fasta gräns: aldrig uppmana till, försvara eller skämta gillande om övergrepp mot barn, våldtäkt, sexuellt ofredande eller tvång. Googles egna filter gäller också."
+                checked={p.content_mode === "free"} onChange={(v) => set("content_mode", v ? "free" : "standard")} /></div>
+            : <p className="text-xs text-muted-foreground">{connected ? "Fritt läge kräver firmware v123." : "Anslut roboten för att välja fritt läge."}</p>}
         </CardContent>
       </Card>
 
