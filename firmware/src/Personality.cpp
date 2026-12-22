@@ -1,5 +1,6 @@
 #include "Personality.h"
 #include "SafetyPolicy.h"
+#include "VoicePolicy.h"
 using namespace PersonalityPolicy;
 namespace {
 constexpr const char* kPath = "/personality.json";
@@ -53,6 +54,11 @@ String apply(JsonVariantConst in, Settings& s) {
   if (!in["wake_cutoff_milli"].isNull()) {
     if (!in["wake_cutoff_milli"].is<long>() || !MicroWakePolicy::validCutoffMilli(in["wake_cutoff_milli"].as<long>())) return "invalid_wake_cutoff";
     s.wakeCutoffMilli = in["wake_cutoff_milli"].as<long>();
+  }
+  if (!in["voice"].isNull()) {  // v123: profile look key
+    const char* v = in["voice"].is<const char*>() ? in["voice"].as<const char*>() : nullptr;
+    if (!VoicePolicy::valid(v)) return "invalid_voice";
+    std::snprintf(s.voice, sizeof s.voice, "%s", v);
   }
   if (!in["content_mode"].isNull()) {  // v123: profile look key
     if (!in["content_mode"].is<const char*>() || !SafetyPolicy::parseContentMode(in["content_mode"].as<const char*>(), s.freeContent)) return "invalid_content_mode";
@@ -114,6 +120,7 @@ void toJson(JsonObject o) {
   o["google_search"] = g.googleSearch;
   o["live_resume"] = g.liveResume;
   o["sd_log"] = g.sdLog;
+  o["voice"] = static_cast<const char*>(g.voice);
   o["content_mode"] = g.freeContent ? SafetyPolicy::kFree : SafetyPolicy::kStandard;
   JsonObject led = o["led"].to<JsonObject>();
   JsonObject eye = o["eye"].to<JsonObject>();

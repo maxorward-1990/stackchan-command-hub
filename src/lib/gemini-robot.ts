@@ -107,6 +107,12 @@ export const EMOTIONS = [
   ["neutral", "Neutral"], ["happy", "Glad"], ["angry", "Arg"], ["looking", "Tittar"], ["sleep", "Sover"],
 ] as const;
 export const VOICES = ["Puck", "Aoede", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Zephyr"];
+/** Profile voice choices (v123); the firmware accepts exactly these names (VoicePolicy.h) and "". */
+export const VOICE_LABELS: Record<string, string> = {
+  Puck: "Puck – ljus, glad mansröst", Charon: "Charon – lugn, mörk mansröst", Fenrir: "Fenrir – livlig mansröst",
+  Orus: "Orus – stadig mansröst", Aoede: "Aoede – lätt kvinnoröst", Kore: "Kore – fast kvinnoröst",
+  Leda: "Leda – ungdomlig kvinnoröst", Zephyr: "Zephyr – ljus kvinnoröst",
+};
 
 export async function bridgeOnline(): Promise<boolean> {
   if (serialConnected() || bluetoothConnected()) return true;
@@ -148,6 +154,8 @@ export interface Personality {
   wake_model?: string; wake_cutoff_milli?: number;
   /** v123: per profile; "free" allows a rough tone. The firmware's fixed safety limits apply in both. */
   content_mode?: "standard" | "free";
+  /** v123: per profile; one of Gemini's voices, "" = the robot-wide gemini_voice (Inställningar). */
+  voice?: string;
   led: Record<PersonalityState, LedSetting>; eye: Record<PersonalityState, string>;
 }
 export interface TodoItem { id: number; text: string; done: boolean }

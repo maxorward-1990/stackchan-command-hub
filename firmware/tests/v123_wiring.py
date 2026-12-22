@@ -24,6 +24,10 @@ assert live.index('instruction += SafetyPolicy::kFreeMode;') < rule
 pers, prof = src('Personality.cpp'), src('Profiles.cpp')
 assert 'SafetyPolicy::parseContentMode(in["content_mode"]' in pers and 'o["content_mode"]' in pers
 assert prof.index('look["content_mode"] = "standard"') < prof.index('Personality::update(look.as<JsonVariantConst>())')
+# v123: the profile's voice reaches the Live setup, and a profile without one resets it.
+assert 'VoicePolicy::effective(Personality::get().voice, voice_name_.c_str())' in live and '["voiceName"] = voice;' in live
+assert 'VoicePolicy::valid(v)' in pers and 'o["voice"]' in pers
+assert prof.index('look["voice"] = ""') < prof.index('Personality::update(look.as<JsonVariantConst>())')
 assert rule < live.index('if (!instruction.ok())') < live.index('sys["parts"][0]["text"] = instruction.c_str();')
 # Phoneme variants need unique strings, or the library drops them.
 assert 'phrases[i].phonemes, phrases[i].phonemes) == ESP_OK' in off

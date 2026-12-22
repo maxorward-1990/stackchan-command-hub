@@ -12,14 +12,16 @@ import { normalizeFaces, type ProfileFaces } from "./face-images";
 export const PROFILE_LOOK_KEYS = [
   "eye", "led", "sleep_face", "status_text", "listening_waves", "eyebrows", "cheeks",
   "listen_cue", "nod_on_start", "subtitles", "proximity_control", "proximity_threshold",
-  "sleep_after_s", "screen_off_after_s", "wake_model", "wake_cutoff_milli", "content_mode",
+  "sleep_after_s", "screen_off_after_s", "wake_model", "wake_cutoff_milli", "content_mode", "voice",
 ] as const satisfies readonly (keyof Personality)[];
 /** What a profile without its own wake phrase means: WakeNet "Hi Stack Chan", cutoff from the model manifest. */
 export const WAKE_LOOK_DEFAULTS = { wake_model: "", wake_cutoff_milli: 0 } as const;
 /** v123: a profile without a content mode is "standard", so switching never keeps the previous profile's "free". */
 export const CONTENT_MODE_DEFAULT = { content_mode: "standard" } as const;
+/** v123: a profile without its own voice uses the robot-wide one, never the previous profile's. */
+export const VOICE_DEFAULT = { voice: "" } as const;
 /** The look as stored/sent: the wake keys always present, so switching profile never keeps the previous phrase. */
-export const withWakeDefaults = (look: ProfileLook): ProfileLook => ({ ...WAKE_LOOK_DEFAULTS, ...CONTENT_MODE_DEFAULT, ...look });
+export const withWakeDefaults = (look: ProfileLook): ProfileLook => ({ ...WAKE_LOOK_DEFAULTS, ...CONTENT_MODE_DEFAULT, ...VOICE_DEFAULT, ...look });
 export type ProfileLookKey = (typeof PROFILE_LOOK_KEYS)[number];
 export type ProfileLook = Partial<Pick<Personality, ProfileLookKey>>;
 /** updated: ms since 1970 of the last save in a hub (2026-12-05 sync); missing in profiles saved before that. */

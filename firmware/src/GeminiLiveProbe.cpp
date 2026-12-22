@@ -32,6 +32,7 @@
 #include "WsTransportPolicy.h"
 #include "LiveSetupPolicy.h"
 #include "SafetyPolicy.h"
+#include "VoicePolicy.h"
 #include "LiveSetupMemory.h"
 #include "WakeWord.h"
 #include "SearchHandoffMemory.h"
@@ -561,7 +562,8 @@ void GeminiLiveProbe::sendSetup() {
   setup["model"] = model_;
   auto generationConfig = setup["generationConfig"].to<JsonObject>();
   generationConfig["responseModalities"].add("AUDIO");
-  generationConfig["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"] = voice_name_;
+  const char* voice = VoicePolicy::effective(Personality::get().voice, voice_name_.c_str());  // v123: profile voice first
+  generationConfig["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"] = voice;
   // v117: new-generation models take the voice accent (sv-SE) directly; 3.1 does not know the field.
   const char* voiceLang = LiveModelPolicy::voiceLanguage(model_.c_str(), speech_languages_.c_str());
   if (voiceLang) generationConfig["speechConfig"]["languageCode"] = voiceLang;
@@ -596,7 +598,7 @@ void GeminiLiveProbe::sendSetup() {
   realtimeInputConfig["turnCoverage"] =
       vad_turn_includes_all_input_ ? "TURN_INCLUDES_ALL_INPUT" : "TURN_INCLUDES_ONLY_ACTIVITY";
   Serial.printf("GeminiLive: setup model=%s voice=%s vad_prefix=%u vad_silence=%u\n",
-                model_.c_str(), voice_name_.c_str(),
+                model_.c_str(), voice,
                 static_cast<unsigned>(vad_prefix_padding_ms_),
                 static_cast<unsigned>(vad_silence_duration_ms_));
   const bool googleSearch = Personality::get().googleSearch;

@@ -138,12 +138,14 @@ export function differingParts(a: Profile, b: Profile, robotFaces?: RobotProfile
   if (a.persona !== b.persona) out.push("personlighet");
   if (j(a.reactions) !== j(b.reactions)) out.push("reaktioner");
   const wake = (p: Profile) => j(p.look ? withWakeDefaults(p.look).wake_model : "");
-  const { wake_model: _a, wake_cutoff_milli: _b, content_mode: _e, ...lookA } = a.look ?? {};
-  const { wake_model: _c, wake_cutoff_milli: _d, content_mode: _f, ...lookB } = b.look ?? {};
+  const { wake_model: _a, wake_cutoff_milli: _b, content_mode: _e, voice: _g, ...lookA } = a.look ?? {};
+  const { wake_model: _c, wake_cutoff_milli: _d, content_mode: _f, voice: _h, ...lookB } = b.look ?? {};
   if (j(a.look ? lookA : null) !== j(b.look ? lookB : null)) out.push("utseende");
   if (wake(a) !== wake(b)) out.push("väckningsord");
   const mode = (p: Profile) => (p.look ? withWakeDefaults(p.look).content_mode : "standard");
   if (mode(a) !== mode(b)) out.push("innehållsläge");
+  const voice = (p: Profile) => (p.look ? withWakeDefaults(p.look).voice : "");
+  if (voice(a) !== voice(b)) out.push("röst");
   if (!facesMatch(a.faces, robotFaces)) out.push("ansiktsbilder");
   return out;
 }

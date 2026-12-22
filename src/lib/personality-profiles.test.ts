@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { VOICE_LABELS } from "./gemini-robot";
 import { describe, expect, it } from "vitest";
 import { applyLook, normalizeProfiles, profilesMissingFrom, personalityForRobot, pickLook, isPromptOnly, DEFAULT_PROFILES } from "./personality-profiles";
 import { STANDARD_REACTIONS } from "./reactions";
@@ -36,6 +38,15 @@ describe("task 17 personality profiles", () => {
     expect(applyLook(v112, { subtitles: true })).toMatchObject({ wake_model: "", wake_cutoff_milli: 0, wake_word: false });
     expect(applyLook({ ...robot, wake_model: "" }, { wake_model: "jarvis" }).wake_model).toBe("jarvis");
     expect(applyLook(robot, { subtitles: true })).not.toHaveProperty("wake_model");  // v111 firmware lacks the key
+  });
+  it("v123: the voice belongs to the profile and falls back to the robot-wide one", () => {
+    const v123 = { ...robot, content_mode: "standard" as const, voice: "Orus" };
+    expect(pickLook(v123)).toMatchObject({ voice: "Orus" });
+    expect(applyLook(v123, { subtitles: true }).voice).toBe("");
+    expect(applyLook({ ...v123, voice: "" }, { voice: "Charon" }).voice).toBe("Charon");
+    expect(applyLook(robot, { voice: "Orus" })).not.toHaveProperty("voice");  // older firmware lacks the key
+    const firmware = readFileSync("firmware/src/VoicePolicy.h", "utf8");
+    for (const v of Object.keys(VOICE_LABELS)) expect(firmware).toContain(`"${v}"`);  // the robot accepts every choice
   });
   it("v123: the content mode belongs to the profile and falls back to standard", () => {
     const v123 = { ...robot, content_mode: "free" as const };

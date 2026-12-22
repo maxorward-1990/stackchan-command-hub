@@ -9,7 +9,7 @@ import { Slider } from "@/components/ui/slider";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { robot, PERSONALITY_STATES, type Personality, type PersonalityState } from "@/lib/gemini-robot";
+import { robot, PERSONALITY_STATES, VOICE_LABELS, type Personality, type PersonalityState } from "@/lib/gemini-robot";
 import { useRobotConnection } from "./RobotConnection";
 import { DEFAULT_EYE, FaceSimulator } from "./FaceSimulator";
 import { ReactionsEditor, useRobotReactions } from "./ReactionsEditor";
@@ -253,6 +253,15 @@ export function PersonalityPage() {
                 hint="På: får svära, vara elak, rå och provocerande, ha mörk humor och spela onda karaktärer utan att mildra. Av: som vanligt. I båda lägena gäller robotens fasta gräns: aldrig uppmana till, försvara eller skämta gillande om övergrepp mot barn, våldtäkt, sexuellt ofredande eller tvång. Googles egna filter gäller också."
                 checked={p.content_mode === "free"} onChange={(v) => set("content_mode", v ? "free" : "standard")} /></div>
             : <p className="text-xs text-muted-foreground">{connected ? "Fritt läge kräver firmware v123." : "Anslut roboten för att välja fritt läge."}</p>}
+          {typeof raw?.voice === "string"
+            ? <div className="max-w-sm space-y-1"><Label htmlFor="profile-voice">Röst</Label>
+                <p className="text-xs text-muted-foreground">Rösten {shownName} talar med. Standard = rösten under Inställningar. Gäller från nästa samtal.</p>
+                <Select value={p.voice || "default"} onValueChange={(v) => set("voice", v === "default" ? "" : v)}>
+                  <SelectTrigger id="profile-voice"><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="default">Robotens standardröst</SelectItem>
+                    {Object.entries(VOICE_LABELS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
+                </Select></div>
+            : <p className="text-xs text-muted-foreground">{connected ? "Egen röst per personlighet kräver firmware v123." : "Anslut roboten för att välja röst."}</p>}
         </CardContent>
       </Card>
 
