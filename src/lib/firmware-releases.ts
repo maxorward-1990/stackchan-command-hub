@@ -22,6 +22,12 @@ export const WAKE_MODEL_MAX = 0x80000;
 export const LITTLEFS_ADDRESS = 0xc90000;
 
 export const RELEASES: Release[] = [
+  { id: "v123", experimental: true, version: "custom-v123", file: "/firmware/v123-app.bin", md5: "209ae38ea211039d9cb1f31d2ad3ea36", size: 4273232, kind: "app", date: "2026-12-22",
+    parts: [
+      { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
+      { file: "/firmware/v50-wake-model.bin", md5: "1ee5a6100d24af4eb0e7b363ea5fbc51", size: 291070, address: 0xc10000 },
+    ],
+    notes: ["Fast säkerhetsgräns för alla personligheter", "Fritt läge per personlighet (grövre ton, gränsen gäller ändå)", "Egen röst per personlighet", "Offline-röstkommandon på engelska (test, slås på via USB) med nedräkning i LED-ringen", "Byggd av GitHub från commit a55f45d", "v122 är fortfarande rekommenderad tills v123 testats på roboten"] },
   { id: "v122", version: "custom-v122", file: "/firmware/v122-app.bin", md5: "598229c114c79d16f0da9ba08236fbdd", size: 3539104, kind: "app", date: "2026-12-14",
     parts: [
       { file: "/firmware/v50-partitions.bin", md5: "6733215c5bdc586a37e24fb0b50485a8", size: 3072, address: 0x8000 },
